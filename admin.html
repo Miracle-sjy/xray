@@ -485,7 +485,7 @@
   <form id="credential-form" class="dialog-body form" method="dialog">
     <p class="eyebrow">NEW CREDENTIAL</p>
     <h2>新增设备凭据</h2>
-    <p class="muted">创建后将自动配置分流、校验 Xray 配置并弹出二维码。</p>
+    <p class="muted">创建后将自动配置分流、通过 API 热更新零重启生效并弹出二维码。</p>
     <label>设备名称
       <input id="new-credential-name" maxlength="40" placeholder="例如：fuyou住宅223 / 个人手机" required>
     </label>
@@ -546,7 +546,7 @@
     <p id="egress-dialog-current" class="muted"></p>
     <label>新的出口代理（留空则恢复默认服务器出口）
       <input id="egress-proxy-value" class="mono" maxlength="512" autocomplete="off" placeholder="IP:端口:用户名:密码">
-      <span class="field-hint">修改后将通过 <code class="mono">xray -test</code> 校验并重启 Xray 应用路由。</span>
+      <span class="field-hint">修改后将通过 <code class="mono">xray -test</code> 校验并热更新即时生效（Xray 零重启）。</span>
     </label>
     <p id="egress-form-error" class="feedback" style="color:var(--red)" role="alert"></p>
     <div class="dialog-actions">
@@ -1168,15 +1168,17 @@ async function toggleCredential(item) {
   const nextEnabled = Boolean(item.paused);
   if (!confirm(nextEnabled ? `确认恢复凭据「${item.name}」？原 UUID 与出口路由将自动恢复。` : `确认暂停凭据「${item.name}」？暂停后会断开该设备，但保留 UUID 和出口配置可随时恢复。`)) return;
   try {
-    await mutateCredential({action: 'toggle', id: item.id, enabled: nextEnabled});
-    feedback(nextEnabled ? `凭据「${item.name}」已恢复` : `凭据「${item.name}」已暂停`);
+    const d = await mutateCredential({action: 'toggle', id: item.id, enabled: nextEnabled});
+    const modeNote = d.apply_mode === 'hot' ? '（热更新零重启）' : '';
+    feedback((nextEnabled ? `凭据「${item.name}」已恢复` : `凭据「${item.name}」已暂停`) + modeNote);
   } catch (error) { feedback(String(error), true); }
 }
 async function rotateUuid(item) {
   if (!confirm(`确认为「${item.name}」生成全新 UUID？\n旧链接与旧二维码将立即失效，设备需重新扫码导入。`)) return;
   try {
-    await mutateCredential({action: 'rotate_uuid', id: item.id});
-    feedback('UUID 已轮换，二维码已自动刷新');
+    const d = await mutateCredential({action: 'rotate_uuid', id: item.id});
+    const modeNote = d.apply_mode === 'hot' ? '（热更新零重启）' : '';
+    feedback('UUID 已轮换，二维码已自动刷新' + modeNote);
     const updated = credentials.find((c) => c.id === item.id);
     if (updated && updated.can_show_qr) showCredentialQr(updated);
   } catch (error) { feedback(String(error), true); }
@@ -1564,11 +1566,11 @@ async function loadSystemOverview() {
       const row = document.createElement('tr');
       const restoreBtn = btn('恢复此快照', 'button danger sm');
       restoreBtn.addEventListener('click', async () => {
-        if (!confirm(`确认将 Xray 配置回滚到快照 ${bk.name}？\n回滚前会自动执行 xray -test 校验并备份当前配置，随后短暂重启 Xray。`)) return;
+        if (!confirm(`确认将 Xray 配置回滚到快照 ${bk.name}？\n回滚前会自动执行 xray -test 校验并备份当前配置，优先通过热更新无感生效。`)) return;
         restoreBtn.disabled = true;
         try {
-          await api('/api/system/backups/restore', {method: 'POST', body: JSON.stringify({name: bk.name})});
-          feedback(`已恢复快照 ${bk.name}`);
+          const res = await api('/api/system/backups/restore', {method: 'POST', body: JSON.stringify({name: bk.name})});
+          feedback(`已恢复快照 ${bk.name}${res.apply_mode === 'hot' ? '（热更新零重启）' : ''}`);
           await Promise.all([loadCore(), loadSystemOverview()]);
         } catch (err) { feedback(String(err), true); }
         finally { restoreBtn.disabled = false; }
@@ -1632,7 +1634,8 @@ $('#credential-form').addEventListener('submit', async (event) => {
       expires_at: expVal ? new Date(expVal).toISOString() : '',
     });
     $('#credential-dialog').close();
-    feedback(egressVal ? '凭据已创建并绑定独立出口，二维码已生成' : '凭据已创建（默认出口），二维码已生成');
+    const hotNote = data.apply_mode === 'hot' ? ' · 热更新零重启' : '';
+    feedback((egressVal ? '凭据已创建并绑定独立出口，二维码已生成' : '凭据已创建（默认出口），二维码已生成') + hotNote);
     const created = credentials.find((c) => c.id === data.changed_id);
     if (created) showCredentialQr(created);
   } catch (error) {
@@ -1680,9 +1683,9 @@ $('#confirm-delete-cred').addEventListener('click', async () => {
   $('#delete-cred-error').textContent = '';
   try {
     const name = pendingDeleteItem.name;
-    await mutateCredential({action: 'delete', id: pendingDeleteItem.id});
+    const d = await mutateCredential({action: 'delete', id: pendingDeleteItem.id});
     $('#delete-cred-dialog').close();
-    feedback(`已永久删除凭据「${name}」`);
+    feedback(`已永久删除凭据「${name}」${d.apply_mode === 'hot' ? '（热更新零重启）' : ''}`);
   } catch (error) {
     $('#delete-cred-error').textContent = String(error.message || error);
   } finally {
@@ -1697,9 +1700,10 @@ $('#egress-form').addEventListener('submit', async (event) => {
   $('#egress-form-error').textContent = '';
   try {
     const val = $('#egress-proxy-value').value.trim();
-    await mutateCredential({action: 'set_egress', id: pendingEgressItem.id, egress_proxy: val});
+    const d = await mutateCredential({action: 'set_egress', id: pendingEgressItem.id, egress_proxy: val});
     $('#egress-dialog').close();
-    feedback(val ? '独立出口代理已生效' : '已切换回默认服务器出口');
+    const hotNote = d.apply_mode === 'hot' ? '（热更新零重启）' : '';
+    feedback((val ? '独立出口代理已生效' : '已切换回默认服务器出口') + hotNote);
   } catch (error) { $('#egress-form-error').textContent = String(error.message || error); }
   finally { btnEl.disabled = false; }
 });
@@ -1709,9 +1713,9 @@ $('#egress-reset-default').addEventListener('click', async () => {
   if (!confirm(`确认将「${pendingEgressItem.name}」恢复为默认服务器出口？`)) return;
   const btnEl = $('#egress-reset-default'); btnEl.disabled = true;
   try {
-    await mutateCredential({action: 'set_egress', id: pendingEgressItem.id, egress_proxy: ''});
+    const d = await mutateCredential({action: 'set_egress', id: pendingEgressItem.id, egress_proxy: ''});
     $('#egress-dialog').close();
-    feedback('已恢复为默认服务器出口');
+    feedback(`已恢复为默认服务器出口${d.apply_mode === 'hot' ? '（热更新零重启）' : ''}`);
   } catch (error) { $('#egress-form-error').textContent = String(error.message || error); }
   finally { btnEl.disabled = false; }
 });

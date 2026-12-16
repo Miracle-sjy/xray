@@ -16,6 +16,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import unquote, urlparse
 import uuid
@@ -420,7 +421,7 @@ def list_backups() -> list[dict]:
     return items
 
 
-def restore_backup_snapshot(name: str) -> None:
+def restore_backup_snapshot(name: str) -> str:
     clean = Path(str(name or "")).name
     if not clean or clean != str(name or "") or not clean.startswith("config-") or not clean.endswith(".json"):
         raise RequestError("无效的快照文件名")
@@ -431,7 +432,7 @@ def restore_backup_snapshot(name: str) -> None:
     suffix = clean[len("config-"):]
     dev_src = BACKUP_DIR / f"devices-{suffix}"
     restored_registry = load_json(dev_src) if dev_src.is_file() else load_json(REGISTRY_PATH)
-    commit_config_and_registry(restored_config, restored_registry)
+    return commit_config_and_registry(restored_config, restored_registry)
 
 
 def validate_config(path: Path) -> None:
@@ -448,6 +449,17 @@ def validate_config(path: Path) -> None:
         )
 
 
+def is_xray_active() -> bool:
+    result = subprocess.run(
+        ["/usr/bin/systemctl", "is-active", "--quiet", XRAY_SERVICE],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    return result.returncode == 0
+
+
 def restart_xray() -> None:
     result = subprocess.run(
         ["/usr/bin/systemctl", "restart", XRAY_SERVICE],
@@ -460,7 +472,192 @@ def restart_xray() -> None:
         raise RuntimeError(result.stderr.strip() or "Xray 重启失败")
 
 
-def commit_config_and_registry(config: dict, registry: dict) -> None:
+def ensure_hot_reload_services(config: dict) -> None:
+    """Keep HandlerService and RoutingService enabled whenever Xray's loopback API block is present."""
+    api_cfg = config.get("api")
+    if not isinstance(api_cfg, dict):
+        return
+    services = api_cfg.get("services")
+    if not isinstance(services, list):
+        return
+    for required in ("StatsService", "HandlerService", "RoutingService"):
+        if required not in services:
+            services.append(required)
+
+
+def _inbound_without_clients(inbound: dict) -> dict:
+    clone = dict(inbound)
+    settings = dict(inbound.get("settings") or {})
+    settings.pop("clients", None)
+    settings.pop("users", None)
+    clone["settings"] = settings
+    return clone
+
+
+def discover_xray_api_server(config: dict) -> str:
+    """Return loopback gRPC API address if HandlerService & RoutingService are enabled."""
+    api_cfg = config.get("api")
+    if not isinstance(api_cfg, dict):
+        return ""
+    services = set(api_cfg.get("services") or [])
+    if not {"HandlerService", "RoutingService"}.issubset(services):
+        return ""
+    env_override = os.environ.get("XRAY_API_SERVER", "").strip()
+    if env_override:
+        return env_override
+    api_tag = str(api_cfg.get("tag") or "api").strip()
+    api_inbound_tags: set[str] = set()
+    for rule in (config.get("routing") or {}).get("rules", []):
+        if str(rule.get("outboundTag") or "").strip() == api_tag:
+            for ib_tag in rule.get("inboundTag") or []:
+                if ib_tag:
+                    api_inbound_tags.add(str(ib_tag))
+    for inbound in config.get("inbounds", []):
+        tag = str(inbound.get("tag") or "").strip()
+        if tag and tag in api_inbound_tags:
+            port = int(inbound.get("port") or 0)
+            if not port:
+                continue
+            listen = str(inbound.get("listen") or "127.0.0.1").strip()
+            if listen in ("", "0.0.0.0", "::", "[::]"):
+                listen = "127.0.0.1"
+            return f"{listen}:{port}"
+    return ""
+
+
+def _can_hot_reload(old_config: dict, new_config: dict) -> str:
+    """Return API server address if old_config -> new_config can be applied in-memory without restart."""
+    old_api = discover_xray_api_server(old_config)
+    new_api = discover_xray_api_server(new_config)
+    if not old_api or old_api != new_api:
+        return ""
+    old_top = {k: v for k, v in old_config.items() if k not in ("inbounds", "outbounds", "routing")}
+    new_top = {k: v for k, v in new_config.items() if k not in ("inbounds", "outbounds", "routing")}
+    if old_top != new_top:
+        return ""
+    old_ibs = old_config.get("inbounds") or []
+    new_ibs = new_config.get("inbounds") or []
+    if len(old_ibs) != len(new_ibs):
+        return ""
+    for old_ib, new_ib in zip(old_ibs, new_ibs):
+        if old_ib.get("protocol") == "vless" and new_ib.get("protocol") == "vless":
+            if not old_ib.get("tag") or _inbound_without_clients(old_ib) != _inbound_without_clients(new_ib):
+                return ""
+        elif old_ib != new_ib:
+            return ""
+    return old_api
+
+
+def _xray_api_call(api_server: str, subcommand: str, *args: str, allow_not_found: bool = False) -> str:
+    result = subprocess.run(
+        [XRAY_BIN, "api", subcommand, f"--server={api_server}", *args],
+        capture_output=True,
+        text=True,
+        timeout=8,
+        check=False,
+    )
+    combined = f"{result.stdout}\n{result.stderr}"
+    lower = combined.lower()
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f"xray api {subcommand} failed")
+    if "rpc error:" in lower:
+        if allow_not_found and "not found" in lower:
+            return result.stdout
+        raise RuntimeError(combined.strip()[:300])
+    return result.stdout
+
+
+def hot_apply_config_diff(old_config: dict, new_config: dict, api_server: str) -> None:
+    """Hot-apply client, outbound, and routing changes into Xray memory and verify state."""
+    old_vless = find_vless_inbound(old_config)
+    new_vless = find_vless_inbound(new_config)
+    inbound_tag = str(new_vless.get("tag") or "").strip()
+    if not inbound_tag:
+        raise RuntimeError("VLESS 入站缺少 tag，无法执行热更新")
+
+    old_users = {
+        str(u.get("email") or "").strip(): u
+        for u in users_for(old_vless)
+        if str(u.get("email") or "").strip()
+    }
+    new_users = {
+        str(u.get("email") or "").strip(): u
+        for u in users_for(new_vless)
+        if str(u.get("email") or "").strip()
+    }
+    removed_emails = sorted(email for email in old_users if email not in new_users)
+    modified_emails = sorted(
+        email for email in new_users
+        if email in old_users and old_users[email] != new_users[email]
+    )
+    added_emails = sorted(email for email in new_users if email not in old_users)
+
+    old_obs = {str(o.get("tag") or ""): o for o in old_config.get("outbounds", []) if o.get("tag")}
+    new_obs = {str(o.get("tag") or ""): o for o in new_config.get("outbounds", []) if o.get("tag")}
+    added_ob_tags = [tag for tag in new_obs if tag not in old_obs]
+    modified_ob_tags = [tag for tag in new_obs if tag in old_obs and old_obs[tag] != new_obs[tag]]
+    removed_ob_tags = [tag for tag in old_obs if tag not in new_obs]
+
+    with tempfile.TemporaryDirectory(prefix="xray-hot-") as tmp_dir:
+        tmp = Path(tmp_dir)
+        os.chmod(tmp, 0o700)
+
+        # 1. Add/update outbounds first so subsequent routing rules can reference them
+        for tag in modified_ob_tags:
+            _xray_api_call(api_server, "rmo", tag, allow_not_found=True)
+        outbounds_to_add = [new_obs[tag] for tag in [*modified_ob_tags, *added_ob_tags]]
+        if outbounds_to_add:
+            ado_path = tmp / "ado.json"
+            ado_path.write_text(json.dumps({"outbounds": outbounds_to_add}, ensure_ascii=False), encoding="utf-8")
+            _xray_api_call(api_server, "ado", str(ado_path))
+
+        # 2. Revoke deleted/rotated users before removing their dedicated routing rules (zero IP-leak window)
+        users_to_remove = [*removed_emails, *modified_emails]
+        if users_to_remove:
+            _xray_api_call(api_server, "rmu", f"-tag={inbound_tag}", *users_to_remove, allow_not_found=True)
+
+        # 3. Atomically replace in-memory routing table if changed
+        if old_config.get("routing") != new_config.get("routing"):
+            rules_path = tmp / "routing.json"
+            rules_path.write_text(json.dumps({"routing": new_config.get("routing") or {}}, ensure_ascii=False), encoding="utf-8")
+            _xray_api_call(api_server, "adrules", str(rules_path))
+
+        # 4. Add new/rotated users after their dedicated routing rules are active
+        users_to_add = [new_users[email] for email in [*added_emails, *modified_emails]]
+        if users_to_add:
+            inbound_stub = _inbound_without_clients(new_vless)
+            inbound_stub["settings"]["clients"] = users_to_add
+            adu_path = tmp / "adu.json"
+            adu_path.write_text(json.dumps({"inbounds": [inbound_stub]}, ensure_ascii=False), encoding="utf-8")
+            _xray_api_call(api_server, "adu", str(adu_path))
+
+        # 5. Remove orphaned outbounds last
+        if removed_ob_tags:
+            _xray_api_call(api_server, "rmo", *removed_ob_tags, allow_not_found=True)
+
+    # 6. Verify live in-memory users & outbounds match new_config
+    iu_payload = json.loads(_xray_api_call(api_server, "inbounduser", f"-tag={inbound_tag}") or "{}")
+    live_users = {
+        str(u.get("email") or "").strip(): str((u.get("account") or {}).get("id") or "")
+        for u in (iu_payload.get("users") or [])
+        if isinstance(u, dict) and u.get("email")
+    }
+    expected_users = {email: str(u.get("id") or "") for email, u in new_users.items()}
+    if live_users != expected_users:
+        raise RuntimeError("Xray 内存用户态校验不一致")
+
+    lso_payload = json.loads(_xray_api_call(api_server, "lso") or "{}")
+    live_ob_tags = {
+        str(o.get("tag") or "")
+        for o in (lso_payload.get("outbounds") or [])
+        if isinstance(o, dict) and o.get("tag")
+    }
+    if live_ob_tags != set(new_obs.keys()):
+        raise RuntimeError("Xray 内存出站态校验不一致")
+
+
+def commit_config_and_registry(config: dict, registry: dict) -> str:
+    ensure_hot_reload_services(config)
     original_config = load_json(CONFIG_PATH)
     original_registry = load_json(REGISTRY_PATH)
     temporary = CONFIG_PATH.with_name(
@@ -491,7 +688,15 @@ def commit_config_and_registry(config: dict, registry: dict) -> None:
     try:
         write_json_atomic(REGISTRY_PATH, registry)
         write_json_atomic(CONFIG_PATH, config)
+        api_server = _can_hot_reload(original_config, config)
+        if api_server and is_xray_active():
+            try:
+                hot_apply_config_diff(original_config, config, api_server)
+                return "hot"
+            except Exception as exc:
+                sys.stderr.write(f"[credential_admin] hot reload fallback to restart: {exc}\n")
         restart_xray()
+        return "restart"
     except Exception:
         write_json_atomic(REGISTRY_PATH, original_registry)
         write_json_atomic(CONFIG_PATH, original_config)
@@ -873,6 +1078,7 @@ def handle_request(request: dict) -> dict:
             return {"ok": True, "credentials": list_credentials(config, registry)}
 
         credential_id = str(request.get("id") or "").strip()
+        apply_mode = "none"
         if action == "add":
             changed_id = add_credential(
                 config, registry, clean_name(request.get("name")),
@@ -882,7 +1088,7 @@ def handle_request(request: dict) -> dict:
                 expires_at=request.get("expires_at") or "",
                 quota_bytes=request.get("quota_bytes", 0),
             )
-            commit_config_and_registry(config, registry)
+            apply_mode = commit_config_and_registry(config, registry)
         elif action == "toggle":
             if not credential_id:
                 raise RequestError("缺少凭据 ID")
@@ -890,7 +1096,7 @@ def handle_request(request: dict) -> dict:
             reason = str(request.get("reason") or "")
             config_changed = toggle_credential(config, registry, credential_id, enabled, reason=reason)
             if config_changed:
-                commit_config_and_registry(config, registry)
+                apply_mode = commit_config_and_registry(config, registry)
             else:
                 write_json_atomic(REGISTRY_PATH, registry)
             changed_id = credential_id
@@ -899,7 +1105,7 @@ def handle_request(request: dict) -> dict:
                 raise RequestError("缺少凭据 ID")
             config_changed = rotate_credential_uuid(config, registry, credential_id)
             if config_changed:
-                commit_config_and_registry(config, registry)
+                apply_mode = commit_config_and_registry(config, registry)
             else:
                 write_json_atomic(REGISTRY_PATH, registry)
             changed_id = credential_id
@@ -918,7 +1124,7 @@ def handle_request(request: dict) -> dict:
             if not credential_id:
                 raise RequestError("缺少凭据 ID")
             set_credential_egress(config, registry, credential_id, request.get("egress_proxy") or "")
-            commit_config_and_registry(config, registry)
+            apply_mode = commit_config_and_registry(config, registry)
             changed_id = credential_id
         elif action == "rename":
             if not credential_id:
@@ -936,10 +1142,10 @@ def handle_request(request: dict) -> dict:
             if not credential_id:
                 raise RequestError("缺少凭据 ID")
             delete_credential(config, registry, credential_id)
-            commit_config_and_registry(config, registry)
+            apply_mode = commit_config_and_registry(config, registry)
             changed_id = credential_id
         elif action == "restore_backup":
-            restore_backup_snapshot(str(request.get("name") or ""))
+            apply_mode = restore_backup_snapshot(str(request.get("name") or ""))
             changed_id = str(request.get("name") or "")
         else:
             raise RequestError("不支持的操作")
@@ -950,6 +1156,7 @@ def handle_request(request: dict) -> dict:
             "ok": True,
             "action": action,
             "changed_id": changed_id,
+            "apply_mode": apply_mode,
             "credentials": list_credentials(refreshed_config, refreshed_registry),
         }
 

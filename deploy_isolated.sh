@@ -108,7 +108,7 @@ if not private_key:
 config = {
     "log": {"loglevel": "warning"},
     "stats": {},
-    "api": {"tag": "api", "services": ["StatsService"]},
+    "api": {"tag": "api", "services": ["StatsService", "HandlerService", "RoutingService"]},
     "policy": {
         "levels": {"0": {"statsUserUplink": True, "statsUserDownlink": True}},
         "system": {"statsInboundUplink": True, "statsInboundDownlink": True},

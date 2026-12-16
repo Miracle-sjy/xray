@@ -1162,8 +1162,11 @@ class LogHandler(BaseHTTPRequestHandler):
             with self.server.analysis_lock:
                 self.server.analysis_cache.clear()
             changed_id = str(result.get("changed_id") or credential_id)
+            apply_mode = str(result.get("apply_mode") or "")
             changed_item = next((c for c in refreshed if c.get("id") == changed_id), None)
             audit_details: dict = {"owner_user_id": target_owner}
+            if apply_mode:
+                audit_details["apply_mode"] = apply_mode
             if changed_item and isinstance(changed_item.get("egress"), dict):
                 eg = changed_item["egress"]
                 audit_details["egress_tag"] = eg.get("tag", "")
@@ -1176,6 +1179,7 @@ class LogHandler(BaseHTTPRequestHandler):
             self._send_json(200, {
                 "ok": True,
                 "changed_id": changed_id,
+                "apply_mode": apply_mode,
                 "credentials": self._visible_credentials(actor, refreshed),
             })
         except Exception as exc:
@@ -1574,8 +1578,12 @@ class LogHandler(BaseHTTPRequestHandler):
                 self._invalidate_backups_cache()
                 with self.server.analysis_lock:
                     self.server.analysis_cache.clear()
-                self._audit("system.backup_restore", target_type="backup", target_id=name, actor=user)
-                self._send_json(200, {"ok": True, "restored": name})
+                apply_mode = str(res.get("apply_mode") or "")
+                self._audit(
+                    "system.backup_restore", target_type="backup", target_id=name,
+                    details={"apply_mode": apply_mode} if apply_mode else None, actor=user,
+                )
+                self._send_json(200, {"ok": True, "restored": name, "apply_mode": apply_mode})
                 return
             if parsed.path == "/api/admin/users":
                 if user["role"] != "admin":

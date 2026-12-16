@@ -110,7 +110,8 @@ class CredentialSimulator:
                 self.items.remove(item)
             else:
                 return {"ok": False, "kind": "request", "error": "不支持的操作"}
-        return {"ok": True, "changed_id": changed_id, "credentials": list(self.items)}
+        apply_mode = "hot" if action in {"add", "toggle", "rotate_uuid", "set_egress", "delete"} else "none"
+        return {"ok": True, "changed_id": changed_id, "apply_mode": apply_mode, "credentials": list(self.items)}
 
 
 class PreviewGeoResolver:

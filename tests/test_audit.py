@@ -360,6 +360,79 @@ class FullProjectAuditTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 n.deliver("t", "m")
 
+    def test_08_hot_reload_state_diff_protocol_and_fallback(self):
+        import copy
+        base = {
+            "stats": {},
+            "api": {"tag": "api", "services": ["StatsService", "HandlerService", "RoutingService"]},
+            "inbounds": [
+                {
+                    "tag": "vless-reality-in", "listen": "0.0.0.0", "port": 443, "protocol": "vless",
+                    "settings": {"clients": [{"id": "u-1", "email": "legacy-shared@internal", "flow": "xtls-rprx-vision"}], "decryption": "none"},
+                },
+                {"tag": "api-in", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
+            ],
+            "outbounds": [
+                {"tag": "socks-egress", "protocol": "socks", "settings": {"servers": [{"address": "198.51.100.1", "port": 1080}]}},
+                {"tag": "block", "protocol": "blackhole", "settings": {}},
+            ],
+            "routing": {"rules": [
+                {"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"},
+                {"type": "field", "inboundTag": ["vless-reality-in"], "outboundTag": "socks-egress"},
+            ]},
+        }
+        self.assertEqual(credential_admin.discover_xray_api_server(base), "127.0.0.1:10085")
+
+        # Add credential + dedicated egress -> must be hot-reloadable and run ado -> adrules -> adu
+        after_add = copy.deepcopy(base)
+        reg = {"version": 1, "devices": [{"id": "legacy-shared@internal", "name": "默认", "enabled": True}]}
+        cid = credential_admin.add_credential(after_add, reg, "HotNode", egress_proxy="203.0.113.77:7777:u:p")
+        new_uuid = next(c["id"] for c in after_add["inbounds"][0]["settings"]["clients"] if c["email"] == cid)
+        self.assertEqual(credential_admin._can_hot_reload(base, after_add), "127.0.0.1:10085")
+
+        calls: list[str] = []
+        orig_call = credential_admin._xray_api_call
+
+        def fake_api_call(api_srv: str, sub: str, *args: str, allow_not_found: bool = False) -> str:
+            calls.append(sub)
+            if sub == "inbounduser":
+                return json.dumps({"users": [
+                    {"email": "legacy-shared@internal", "account": {"id": "u-1"}},
+                    {"email": cid, "account": {"id": new_uuid}},
+                ]})
+            if sub == "lso":
+                return json.dumps({"outbounds": [
+                    {"tag": "socks-egress"}, {"tag": "block"}, {"tag": "socks-residential-77"},
+                ]})
+            return "{}"
+
+        credential_admin._xray_api_call = fake_api_call
+        try:
+            credential_admin.hot_apply_config_diff(base, after_add, "127.0.0.1:10085")
+            self.assertEqual(calls, ["ado", "adrules", "adu", "inbounduser", "lso"])
+
+            # Delete credential -> must run rmu BEFORE adrules BEFORE rmo (zero IP-leak order!)
+            calls.clear()
+
+            def fake_api_del(api_srv: str, sub: str, *args: str, allow_not_found: bool = False) -> str:
+                calls.append(sub)
+                if sub == "inbounduser":
+                    return json.dumps({"users": [{"email": "legacy-shared@internal", "account": {"id": "u-1"}}]})
+                if sub == "lso":
+                    return json.dumps({"outbounds": [{"tag": "socks-egress"}, {"tag": "block"}]})
+                return "{}"
+
+            credential_admin._xray_api_call = fake_api_del
+            credential_admin.hot_apply_config_diff(after_add, base, "127.0.0.1:10085")
+            self.assertEqual(calls, ["rmu", "adrules", "rmo", "inbounduser", "lso"])
+        finally:
+            credential_admin._xray_api_call = orig_call
+
+        # Structural port change -> _can_hot_reload returns '' (triggers restart fallback)
+        port_changed = copy.deepcopy(base)
+        port_changed["inbounds"][0]["port"] = 8443
+        self.assertEqual(credential_admin._can_hot_reload(base, port_changed), "")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
