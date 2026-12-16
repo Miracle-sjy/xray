@@ -196,11 +196,10 @@
           <div><h2>连接身份列表</h2><p>当前显示 <span id="cred-filtered-count">0</span> 个凭据（点击凭据标识可快速复制）</p></div>
         </div>
         <div class="table-wrap">
-          <table>
+          <table style="min-width:680px">
             <thead>
               <tr>
-                <th>设备名称 / 备注</th>
-                <th>凭据标识</th>
+                <th>设备名称 / 凭据 ID</th>
                 <th>出口代理 / 健康度</th>
                 <th>限制策略</th>
                 <th>状态</th>
@@ -511,19 +510,39 @@
 
 <dialog id="meta-dialog">
   <form id="meta-form" class="dialog-body form" method="dialog">
-    <p class="eyebrow">LIFECYCLE & POLICY</p>
-    <h2 id="meta-dialog-title">编辑备注与限制策略</h2>
-    <p class="muted">仅更新元数据，不会重启 Xray 服务；设置到期时间或月流量上限后由后台每分钟自动巡检熔断。</p>
+    <p class="eyebrow">MANAGE CREDENTIAL</p>
+    <h2 id="meta-dialog-title">管理凭据与策略</h2>
+    <p class="muted">修改名称、备注与限制策略不会重启 Xray；到期或超额由后台自动暂停。</p>
+    <label>设备名称<input id="meta-name" maxlength="40" required></label>
     <label>备注<input id="meta-note" maxlength="120" placeholder="可留空"></label>
     <div class="form-row-2">
       <label>到期时间（留空=永不过期）<input id="meta-expires" type="datetime-local"></label>
       <label>月流量上限 GiB（0=不限制）<input id="meta-quota" type="number" min="0" step="1" value="0"></label>
     </div>
-    <div class="dialog-actions">
-      <button class="button" data-close="meta-dialog" type="button">取消</button>
-      <button class="button primary" type="submit">保存策略</button>
+    <div class="dialog-actions" style="justify-content:space-between">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="meta-rotate-btn" class="button sm" type="button">轮换 UUID</button>
+        <button id="meta-delete-btn" class="button danger sm" type="button">删除凭据</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="button" data-close="meta-dialog" type="button">取消</button>
+        <button class="button primary" type="submit">保存更改</button>
+      </div>
     </div>
   </form>
+</dialog>
+
+<dialog id="delete-cred-dialog">
+  <div class="dialog-body form">
+    <p class="eyebrow" style="color:var(--red)">DANGER ZONE</p>
+    <h2 id="delete-cred-title">确认删除凭据</h2>
+    <p id="delete-cred-desc" class="muted"></p>
+    <p id="delete-cred-error" class="feedback" style="color:var(--red)" role="alert"></p>
+    <div class="dialog-actions">
+      <button class="button" data-close="delete-cred-dialog" type="button">取消</button>
+      <button id="confirm-delete-cred" class="button danger" type="button">确认永久删除</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="egress-dialog">
@@ -633,6 +652,7 @@ let credEgressFilter = 'all';
 let pendingRenameItem = null;
 let pendingEgressItem = null;
 let pendingMetaItem = null;
+let pendingDeleteItem = null;
 let pendingPlanCred = null;
 let currentExportMap = {vless: '', clash: '', singbox: ''};
 let activeExportTab = 'vless';
@@ -997,20 +1017,12 @@ function renderCredentials() {
   for (const item of list) {
     const row = document.createElement('tr');
 
-    // 1. Name + Note
+    // 1. Name + Clickable ID + Note
     const nameTd = document.createElement('td');
     const identity = document.createElement('div');
     identity.className = 'identity-cell';
     identity.append(text('span', item.name.slice(0, 1), 'identity-avatar'));
     const copy = document.createElement('div');
-    copy.append(
-      text('strong', item.name),
-      text('div', item.note || (item.protected ? '系统保护凭据' : fmt(item.created_at)), 'muted small-text'),
-    );
-    identity.append(copy);
-    nameTd.append(identity);
-
-    // 2. Credential ID
     const idBtn = text('button', item.id, 'copy-id-btn');
     idBtn.type = 'button';
     idBtn.title = '点击复制凭据标识';
@@ -1018,8 +1030,12 @@ function renderCredentials() {
       try { await navigator.clipboard.writeText(item.id); toast('凭据标识已复制', 'good'); }
       catch { toast('复制失败', 'bad'); }
     });
+    copy.append(text('strong', item.name), document.createElement('br'), idBtn);
+    if (item.note) copy.append(text('div', item.note, 'muted small-text'));
+    identity.append(copy);
+    nameTd.append(identity);
 
-    // 3. Egress + Live Health
+    // 2. Egress + Live Health
     const eg = formatEgress(item.egress);
     const egressWrap = document.createElement('div');
     egressWrap.className = 'egress-cell';
@@ -1030,14 +1046,14 @@ function renderCredentials() {
     const badge = renderLatencyBadge(eg.health);
     if (badge) egressWrap.append(badge);
 
-    // 4. Policy (expiry / quota)
+    // 3. Policy (expiry / quota)
     const polTd = document.createElement('td');
     const polParts = [];
     if (item.expires_at) polParts.push(`到期 ${fmt(item.expires_at)}`);
     if (item.quota_bytes > 0) polParts.push(`上限 ${billingBytes(item.quota_bytes)}/月`);
     polTd.append(text('span', polParts.length ? polParts.join(' · ') : '无限制', polParts.length ? 'small-text mono' : 'muted small-text'));
 
-    // 5. Status
+    // 4. Status
     let statusLabel = '可用';
     let statusCls = 'good';
     if (item.paused) {
@@ -1049,38 +1065,41 @@ function renderCredentials() {
     }
     const state = text('span', statusLabel, `status-chip ${statusCls}`);
 
-    // 6. Actions
+    // 5. Actions (5 compact buttons — Delete always directly visible!)
     const actions = document.createElement('td');
     actions.className = 'actions';
-    const qr = btn('二维码 & 导入', 'button primary sm');
+    const qr = btn('二维码', 'button primary sm');
     qr.disabled = !item.can_show_qr;
+    qr.title = '查看二维码与多端导出配置';
     qr.addEventListener('click', () => showCredentialQr(item));
     const egressBtn = btn('出口');
     egressBtn.addEventListener('click', () => openEgressDialog(item));
-    const metaBtn = btn('策略');
+    const metaBtn = btn('管理');
+    metaBtn.title = '改名、备注、到期/配额与轮换 UUID';
     metaBtn.addEventListener('click', () => openMetaDialog(item));
-    const rename = btn('改名');
-    rename.addEventListener('click', () => openRenameDialog(item));
-    actions.append(qr, egressBtn, metaBtn, rename);
+    actions.append(qr, egressBtn, metaBtn);
 
     if (!item.protected) {
       const toggleBtn = btn(item.paused ? '恢复' : '暂停', item.paused ? 'button primary sm' : 'button sm');
       toggleBtn.addEventListener('click', () => toggleCredential(item));
-      const rotBtn = btn('换UUID');
-      rotBtn.addEventListener('click', () => rotateUuid(item));
       const remove = btn('删除', 'button danger sm');
-      remove.addEventListener('click', () => deleteCredential(item));
-      actions.append(toggleBtn, rotBtn, remove);
+      remove.addEventListener('click', () => openDeleteDialog(item));
+      actions.append(toggleBtn, remove);
+    } else {
+      const protBtn = btn('受保护', 'button sm');
+      protBtn.disabled = true;
+      protBtn.title = '系统默认凭据受保护，不可删除';
+      actions.append(protBtn);
     }
 
-    row.append(nameTd, wrap(idBtn), wrap(egressWrap), polTd, wrap(state), actions);
+    row.append(nameTd, wrap(egressWrap), polTd, wrap(state), actions);
     frag.append(row);
   }
 
   if (!list.length) {
     const row = document.createElement('tr');
     const cell = text('td', '没有匹配的凭据', 'muted');
-    cell.colSpan = 6;
+    cell.colSpan = 5;
     row.append(cell);
     frag.append(row);
   }
@@ -1142,11 +1161,22 @@ function openRenameDialog(item) {
 }
 function openMetaDialog(item) {
   pendingMetaItem = item;
-  $('#meta-dialog-title').textContent = `「${item.name}」备注与限制策略`;
+  $('#meta-dialog-title').textContent = `管理「${item.name}」`;
+  $('#meta-name').value = item.name || '';
   $('#meta-note').value = item.note || '';
   $('#meta-expires').value = toLocalInputValue(item.expires_at);
   $('#meta-quota').value = item.quota_bytes ? String(Math.round(item.quota_bytes / (1024 ** 3))) : '0';
+  $('#meta-rotate-btn').hidden = Boolean(item.protected);
+  $('#meta-delete-btn').hidden = Boolean(item.protected);
   $('#meta-dialog').showModal();
+}
+function openDeleteDialog(item) {
+  pendingDeleteItem = item;
+  const eg = formatEgress(item.egress);
+  $('#delete-cred-title').textContent = `确认删除「${item.name}」？`;
+  $('#delete-cred-desc').textContent = `凭据标识：${item.id}。删除后该设备将立即断开连接${eg.dedicated ? `，其专属出口路由（${eg.label}）也会自动清理` : ''}，且不可恢复。`;
+  $('#delete-cred-error').textContent = '';
+  $('#delete-cred-dialog').showModal();
 }
 function openEgressDialog(item) {
   pendingEgressItem = item;
@@ -1619,6 +1649,10 @@ $('#meta-form').addEventListener('submit', async (e) => {
   if (!pendingMetaItem) return;
   const b = e.submitter; b.disabled = true;
   try {
+    const newName = $('#meta-name').value.trim();
+    if (newName && newName !== pendingMetaItem.name) {
+      await mutateCredential({action: 'rename', id: pendingMetaItem.id, name: newName});
+    }
     const expVal = $('#meta-expires').value;
     const quotaGiB = Math.max(0, Number($('#meta-quota').value || 0));
     await mutateCredential({
@@ -1629,9 +1663,37 @@ $('#meta-form').addEventListener('submit', async (e) => {
       quota_bytes: Math.round(quotaGiB * 1024 * 1024 * 1024),
     });
     $('#meta-dialog').close();
-    feedback('凭据备注与策略已保存（未重启 Xray）');
+    feedback('凭据信息与策略已保存（未重启 Xray）');
   } catch (err) { feedback(String(err), true); }
   finally { b.disabled = false; }
+});
+$('#meta-rotate-btn').addEventListener('click', () => {
+  if (!pendingMetaItem) return;
+  const item = pendingMetaItem;
+  $('#meta-dialog').close();
+  rotateUuid(item);
+});
+$('#meta-delete-btn').addEventListener('click', () => {
+  if (!pendingMetaItem) return;
+  const item = pendingMetaItem;
+  $('#meta-dialog').close();
+  openDeleteDialog(item);
+});
+$('#confirm-delete-cred').addEventListener('click', async () => {
+  if (!pendingDeleteItem) return;
+  const b = $('#confirm-delete-cred');
+  b.disabled = true;
+  $('#delete-cred-error').textContent = '';
+  try {
+    const name = pendingDeleteItem.name;
+    await mutateCredential({action: 'delete', id: pendingDeleteItem.id});
+    $('#delete-cred-dialog').close();
+    feedback(`已永久删除凭据「${name}」`);
+  } catch (error) {
+    $('#delete-cred-error').textContent = String(error.message || error);
+  } finally {
+    b.disabled = false;
+  }
 });
 
 $('#egress-form').addEventListener('submit', async (event) => {
