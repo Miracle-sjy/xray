@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -29,14 +30,19 @@ def archive_file_bytes(path: Path) -> int:
     )
 
 
-def restore_owner(path: Path, user: str = "xray-logview") -> None:
-    if pwd is None:
-        return
-    account = pwd.getpwnam(user)
+def restore_owner(path: Path, user: str = "") -> None:
+    uid = gid = -1
+    if user and pwd is not None:
+        account = pwd.getpwnam(user)
+        uid, gid = account.pw_uid, account.pw_gid
+    elif hasattr(os, "chown") and path.parent.exists():
+        parent_stat = path.parent.stat()
+        uid, gid = parent_stat.st_uid, parent_stat.st_gid
     for candidate in path.parent.glob(path.name + "*"):
         if candidate.is_file():
             candidate.chmod(0o600)
-            shutil.chown(candidate, user=account.pw_name, group=account.pw_gid)
+            if hasattr(os, "chown") and uid >= 0 and gid >= 0:
+                os.chown(candidate, uid, gid)
 
 
 def enforce_storage_floor(
@@ -86,7 +92,8 @@ def enforce_storage_floor(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--archive", default="/var/lib/xray-logview/access.db")
+    parser.add_argument("--archive", default="/var/lib/xray-logview-isolated/access.db")
+    parser.add_argument("--user", default="")
     parser.add_argument("--min-free-gib", type=float, default=3.0)
     parser.add_argument("--target-free-gib", type=float, default=4.0)
     args = parser.parse_args()
@@ -97,6 +104,8 @@ def main() -> None:
         int(args.min_free_gib * GIB),
         int(args.target_free_gib * GIB),
     )
+    if args.user:
+        restore_owner(Path(args.archive), user=args.user)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
 
 

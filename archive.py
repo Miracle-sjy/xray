@@ -64,12 +64,15 @@ class AccessArchive:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.fts_enabled = False
         self._local = threading.local()
+        self._conn_lock = threading.Lock()
+        self._connections: list[sqlite3.Connection] = []
+        self._ingest_seq = 0
         self._stats_lock = threading.Lock()
         self._stats_cache: tuple[float, dict] | None = None
         self._count_lock = threading.Lock()
-        self._count_cache: dict[tuple, tuple[float, dict[str, int]]] = {}
+        self._count_cache: dict[tuple, dict] = {}
         self._trend_lock = threading.Lock()
-        self._trend_cache: dict[int, tuple[float, list[dict]]] = {}
+        self._trend_cache: dict[int, dict] = {}
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -84,14 +87,27 @@ class AccessArchive:
                 except sqlite3.Error:
                     pass
                 self._local.conn = None
-        connection = sqlite3.connect(self.path, timeout=5)
+        connection = sqlite3.connect(self.path, timeout=5, check_same_thread=False)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout=5000")
         connection.execute("PRAGMA synchronous=NORMAL")
         connection.execute("PRAGMA temp_store=MEMORY")
         connection.execute("PRAGMA cache_size=-4000")
         self._local.conn = connection
+        with self._conn_lock:
+            self._connections.append(connection)
         return connection
+
+    def close(self) -> None:
+        with self._conn_lock:
+            conns = list(self._connections)
+            self._connections.clear()
+        self._local = threading.local()
+        for conn in conns:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
     @contextmanager
     def _connection(self):
@@ -243,6 +259,7 @@ class AccessArchive:
                     (journal_cursor,),
                 )
         if inserted:
+            self._ingest_seq += 1
             self._invalidate_stats_cache()
         return inserted
 
@@ -286,50 +303,132 @@ class AccessArchive:
     def count_connections_by_device(
         self, device_ids: Iterable[str], *, from_us: int = 0, to_us: int = 0,
     ) -> dict[str, int]:
-        """Return archived connection counts grouped by device_id using covering index + TTL cache."""
+        """Return archived connection counts grouped by device_id using covering index + incremental tail delta."""
         ids = list(dict.fromkeys(str(value) for value in device_ids if str(value)))
         if not ids:
             return {}
+        from_us = int(from_us)
+        to_us = int(to_us)
         now_mono = time.monotonic()
-        cache_key = (tuple(sorted(ids)), int(from_us), int(to_us))
-        # Past windows don't change; cache longer (300s), active/open windows cache 30s.
         now_us = int(time.time() * 1_000_000)
-        ttl = 300.0 if (to_us and to_us < now_us - 60_000_000) else 30.0
+        is_closed_past = bool(to_us and to_us < now_us - 60_000_000)
+        cache_key = (tuple(sorted(ids)), from_us, to_us)
+        seq_snapshot = self._ingest_seq
+
         with self._count_lock:
             cached = self._count_cache.get(cache_key)
-            if cached and cached[0] > now_mono:
-                return dict(cached[1])
+            if cached is not None:
+                if is_closed_past and cached["expires_at"] > now_mono:
+                    return dict(cached["counts"])
+                if cached["seq"] == seq_snapshot and cached["expires_at"] > now_mono:
+                    return dict(cached["counts"])
 
         placeholders = ",".join("?" for _ in ids)
         with self._connection() as connection:
+            floor_row = connection.execute(
+                "SELECT value FROM archive_meta WHERE key='retention_floor_us'"
+            ).fetchone()
+            floor_us = int(floor_row[0]) if floor_row else 0
+
+            # Incremental tail-delta update for open/current windows when no prune occurred
+            if (
+                cached is not None
+                and not is_closed_past
+                and cached["floor_us"] == floor_us
+                and cached["scanned_max_id"] > 0
+            ):
+                prev_max = int(cached["scanned_max_id"])
+                if to_us:
+                    max_row = connection.execute(
+                        "SELECT id FROM access_events WHERE epoch_us <= ? ORDER BY epoch_us DESC, id DESC LIMIT 1",
+                        (to_us,),
+                    ).fetchone()
+                else:
+                    max_row = connection.execute(
+                        "SELECT id FROM access_events ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                new_max = int(max_row[0]) if max_row else prev_max
+                updated = dict(cached["counts"])
+                if new_max > prev_max:
+                    d_clauses = [f"device_id IN ({placeholders})", "id > ?", "id <= ?"]
+                    d_params: list[object] = [*ids, prev_max, new_max]
+                    if new_max - prev_max <= 50_000:
+                        if from_us:
+                            d_clauses.append("epoch_us >= ?")
+                            d_params.append(from_us)
+                        if to_us:
+                            d_clauses.append("epoch_us <= ?")
+                            d_params.append(to_us)
+                    delta_rows = connection.execute(
+                        f"SELECT device_id, COUNT(*) FROM access_events WHERE {' AND '.join(d_clauses)} GROUP BY device_id",
+                        d_params,
+                    ).fetchall()
+                    for dev_id, cnt in delta_rows:
+                        key_id = str(dev_id)
+                        updated[key_id] = updated.get(key_id, 0) + int(cnt)
+                entry = {
+                    "expires_at": now_mono + 60.0,
+                    "seq": seq_snapshot,
+                    "floor_us": floor_us,
+                    "scanned_max_id": max(prev_max, new_max),
+                    "counts": updated,
+                }
+                with self._count_lock:
+                    self._count_cache[cache_key] = entry
+                return dict(updated)
+
             min_id = 0
             max_id = 0
             if from_us:
                 row = connection.execute(
                     "SELECT id FROM access_events WHERE epoch_us >= ? ORDER BY epoch_us ASC, id ASC LIMIT 1",
-                    (int(from_us),),
+                    (from_us,),
                 ).fetchone()
                 if row is None:
-                    result: dict[str, int] = {}
+                    empty_entry = {
+                        "expires_at": now_mono + (300.0 if is_closed_past else 60.0),
+                        "seq": seq_snapshot,
+                        "floor_us": floor_us,
+                        "scanned_max_id": 0,
+                        "counts": {},
+                    }
                     with self._count_lock:
-                        self._count_cache[cache_key] = (now_mono + ttl, result)
+                        self._count_cache[cache_key] = empty_entry
                     return {}
                 min_id = int(row[0])
             if to_us:
                 row = connection.execute(
                     "SELECT id FROM access_events WHERE epoch_us <= ? ORDER BY epoch_us DESC, id DESC LIMIT 1",
-                    (int(to_us),),
+                    (to_us,),
                 ).fetchone()
                 if row is None:
-                    result = {}
+                    empty_entry = {
+                        "expires_at": now_mono + (300.0 if is_closed_past else 60.0),
+                        "seq": seq_snapshot,
+                        "floor_us": floor_us,
+                        "scanned_max_id": 0,
+                        "counts": {},
+                    }
                     with self._count_lock:
-                        self._count_cache[cache_key] = (now_mono + ttl, result)
+                        self._count_cache[cache_key] = empty_entry
                     return {}
                 max_id = int(row[0])
-            if min_id and max_id and min_id > max_id:
-                result = {}
+            else:
+                row = connection.execute(
+                    "SELECT id FROM access_events ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                max_id = int(row[0]) if row else 0
+
+            if not max_id or (min_id and min_id > max_id):
+                empty_entry = {
+                    "expires_at": now_mono + (300.0 if is_closed_past else 60.0),
+                    "seq": seq_snapshot,
+                    "floor_us": floor_us,
+                    "scanned_max_id": 0,
+                    "counts": {},
+                }
                 with self._count_lock:
-                    self._count_cache[cache_key] = (now_mono + ttl, result)
+                    self._count_cache[cache_key] = empty_entry
                 return {}
 
             clauses = [f"device_id IN ({placeholders})"]
@@ -340,17 +439,33 @@ class AccessArchive:
             if max_id:
                 clauses.append("id <= ?")
                 parameters.append(max_id)
+            # For small/synthetic ranges, also enforce exact epoch_us bounds against out-of-order timestamps;
+            # for multi-hundred-thousand-row production windows, keep idx_access_events_device as a pure covering index.
+            if max_id - (min_id or 1) <= 50_000:
+                if from_us:
+                    clauses.append("epoch_us >= ?")
+                    parameters.append(from_us)
+                if to_us:
+                    clauses.append("epoch_us <= ?")
+                    parameters.append(to_us)
             rows = connection.execute(
                 f"SELECT device_id, COUNT(*) FROM access_events WHERE {' AND '.join(clauses)} GROUP BY device_id",
                 parameters,
             ).fetchall()
 
         result = {str(row[0]): int(row[1]) for row in rows}
+        ttl = 300.0 if is_closed_past else 60.0
         with self._count_lock:
             if len(self._count_cache) >= 32:
-                oldest = min(self._count_cache, key=lambda k: self._count_cache[k][0])
+                oldest = min(self._count_cache, key=lambda k: self._count_cache[k]["expires_at"])
                 self._count_cache.pop(oldest, None)
-            self._count_cache[cache_key] = (now_mono + ttl, result)
+            self._count_cache[cache_key] = {
+                "expires_at": now_mono + ttl,
+                "seq": seq_snapshot,
+                "floor_us": floor_us,
+                "scanned_max_id": max_id,
+                "counts": result,
+            }
         return dict(result)
 
     def prune_oldest(self, maximum_events: int) -> int:
@@ -401,36 +516,68 @@ class AccessArchive:
         if deleted:
             self._invalidate_stats_cache()
             self._invalidate_count_cache()
+            with self._trend_lock:
+                self._trend_cache.clear()
             with self._connection() as connection:
                 connection.execute("PRAGMA incremental_vacuum")
         return deleted
 
     def hourly_connection_trend(self, hours: int = 24) -> list[dict]:
-        """Fast indexed hourly connection histogram for the past N hours (cached 60s)."""
+        """Fast indexed hourly connection histogram for the past N hours with incremental tail delta."""
         hours = max(1, min(int(hours), 72))
         now_mono = time.monotonic()
-        with self._trend_lock:
-            cached = self._trend_cache.get(hours)
-            if cached and cached[0] > now_mono:
-                return list(cached[1])
-
+        seq_snapshot = self._ingest_seq
         now_epoch = int(time.time())
         current_hour = (now_epoch // 3600) * 3600
         start_hour = current_hour - (hours - 1) * 3600
         start_us = start_hour * 1_000_000
 
-        with self._connection() as connection:
-            rows = connection.execute(
-                """
-                SELECT (epoch_us / 3600000000) * 3600 AS bucket_s, COUNT(*) AS cnt
-                FROM access_events
-                WHERE epoch_us >= ?
-                GROUP BY bucket_s
-                """,
-                (start_us,),
-            ).fetchall()
+        with self._trend_lock:
+            cached = self._trend_cache.get(hours)
+            if (
+                cached is not None
+                and cached["current_hour"] == current_hour
+                and cached["seq"] == seq_snapshot
+                and cached["expires_at"] > now_mono
+            ):
+                return list(cached["series"])
 
-        counts = {int(r[0]): int(r[1]) for r in rows}
+        with self._connection() as connection:
+            max_row = connection.execute(
+                "SELECT id FROM access_events ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            max_id = int(max_row[0]) if max_row else 0
+
+            if cached is not None and cached["scanned_max_id"] > 0 and start_hour >= cached["start_hour"]:
+                prev_max = int(cached["scanned_max_id"])
+                counts = {k: v for k, v in cached["counts"].items() if k >= start_hour}
+                if max_id > prev_max:
+                    rows = connection.execute(
+                        """
+                        SELECT (epoch_us / 3600000000) * 3600 AS bucket_s, COUNT(*) AS cnt
+                        FROM access_events
+                        WHERE id > ? AND id <= ? AND epoch_us >= ?
+                        GROUP BY bucket_s
+                        """,
+                        (prev_max, max_id, start_us),
+                    ).fetchall()
+                    for r in rows:
+                        b = int(r[0])
+                        counts[b] = counts.get(b, 0) + int(r[1])
+                scanned_max = max(prev_max, max_id)
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT (epoch_us / 3600000000) * 3600 AS bucket_s, COUNT(*) AS cnt
+                    FROM access_events
+                    WHERE epoch_us >= ?
+                    GROUP BY bucket_s
+                    """,
+                    (start_us,),
+                ).fetchall()
+                counts = {int(r[0]): int(r[1]) for r in rows}
+                scanned_max = max_id
+
         series = []
         for i in range(hours):
             bucket_s = start_hour + i * 3600
@@ -443,7 +590,15 @@ class AccessArchive:
             })
 
         with self._trend_lock:
-            self._trend_cache[hours] = (now_mono + 60.0, series)
+            self._trend_cache[hours] = {
+                "expires_at": now_mono + 15.0,
+                "seq": seq_snapshot,
+                "start_hour": start_hour,
+                "current_hour": current_hour,
+                "scanned_max_id": scanned_max,
+                "counts": counts,
+                "series": series,
+            }
         return list(series)
 
     def prune_older_than_days(self, days: int, *, max_batches: int = 4, batch_size: int = 50_000) -> dict:

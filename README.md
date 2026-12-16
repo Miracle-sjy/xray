@@ -46,6 +46,7 @@ app.css               明暗双主题设计系统与响应式样式
 favicon.svg           矢量品牌图标
 deploy_isolated.sh    隔离实例部署脚本（通过环境变量注入凭据与主机）
 dev_server.py         本地模拟预览服务
+tests/test_audit.py   零依赖全量回归与安全边界测试套件
 ```
 
 ## 环境变量

@@ -13,6 +13,7 @@ PROXY_USER=${PROXY_USER:?PROXY_USER is required}
 PROXY_PASS=${PROXY_PASS:?PROXY_PASS is required}
 PUBLIC_HOST=${PUBLIC_HOST:?PUBLIC_HOST is required}
 XRAY_PORT=10086
+XRAY_API_PORT=${XRAY_API_PORT:-10085}
 ADMIN_PORT=9443
 XRAY_SERVICE=xray-isolated.service
 XRAY_UNIT=xray-isolated.service
@@ -73,11 +74,13 @@ DEVICE_REGISTRY_PATH=$REGISTRY
 GEO_CACHE_PATH=$CACHE/geo.json
 CREDENTIAL_SOCKET_PATH=$SOCKET
 XRAY_SYSTEMD_UNIT=$XRAY_UNIT
+XRAY_PUBLIC_HOST=$PUBLIC_HOST
+XRAY_STATS_SERVER=127.0.0.1:$XRAY_API_PORT
 EOF
 chown root:root /etc/xray-logview-isolated.env
 chmod 0600 /etc/xray-logview-isolated.env
 
-export PROXY_HOST PROXY_PORT PROXY_USER PROXY_PASS
+export PROXY_HOST PROXY_PORT PROXY_USER PROXY_PASS XRAY_API_PORT
 if ! curl --max-time 20 --socks5-hostname "$PROXY_USER:$PROXY_PASS@$PROXY_HOST:$PROXY_PORT" -sSf https://api.ipify.org >/dev/null; then
   echo "SOCKS5 proxy preflight failed; refusing to start isolated Xray"
   exit 23
@@ -104,22 +107,34 @@ if not private_key:
     raise SystemExit("xray x25519 did not return a private key")
 config = {
     "log": {"loglevel": "warning"},
-    "inbounds": [{
-        "tag": "vless-reality-in", "listen": "0.0.0.0", "port": 10086,
-        "protocol": "vless",
-        "settings": {"clients": [{
-            "id": str(uuid.uuid4()), "flow": "xtls-rprx-vision",
-            "email": "legacy-shared@internal",
-        }], "decryption": "none"},
-        "streamSettings": {
-            "network": "tcp", "security": "reality",
-            "realitySettings": {
-                "show": False, "dest": "www.cloudflare.com:443", "xver": 0,
-                "serverNames": ["www.cloudflare.com"], "privateKey": private_key,
-                "shortIds": [secrets.token_hex(8)],
+    "stats": {},
+    "api": {"tag": "api", "services": ["StatsService"]},
+    "policy": {
+        "levels": {"0": {"statsUserUplink": True, "statsUserDownlink": True}},
+        "system": {"statsInboundUplink": True, "statsInboundDownlink": True},
+    },
+    "inbounds": [
+        {
+            "tag": "vless-reality-in", "listen": "0.0.0.0", "port": 10086,
+            "protocol": "vless",
+            "settings": {"clients": [{
+                "id": str(uuid.uuid4()), "flow": "xtls-rprx-vision",
+                "email": "legacy-shared@internal",
+            }], "decryption": "none"},
+            "streamSettings": {
+                "network": "tcp", "security": "reality",
+                "realitySettings": {
+                    "show": False, "dest": "www.cloudflare.com:443", "xver": 0,
+                    "serverNames": ["www.cloudflare.com"], "privateKey": private_key,
+                    "shortIds": [secrets.token_hex(8)],
+                },
             },
         },
-    }],
+        {
+            "tag": "api-in", "listen": "127.0.0.1", "port": int(os.environ.get("XRAY_API_PORT", "10085")),
+            "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"},
+        },
+    ],
     "outbounds": [
         {"tag": "socks-egress", "protocol": "socks", "settings": {"servers": [{
             "address": os.environ["PROXY_HOST"], "port": int(os.environ["PROXY_PORT"]),
@@ -127,9 +142,10 @@ config = {
         }]}},
         {"tag": "block", "protocol": "blackhole", "settings": {"response": {"type": "http"}}},
     ],
-    "routing": {"domainStrategy": "AsIs", "rules": [{
-        "type": "field", "inboundTag": ["vless-reality-in"], "outboundTag": "socks-egress",
-    }]},
+    "routing": {"domainStrategy": "AsIs", "rules": [
+        {"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"},
+        {"type": "field", "inboundTag": ["vless-reality-in"], "outboundTag": "socks-egress"},
+    ]},
 }
 config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 os.chmod(config_path, 0o640)

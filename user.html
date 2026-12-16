@@ -365,7 +365,7 @@ function renderCredentials() {
     const h3 = document.createElement('h3'); h3.className = 'cred-card-title'; h3.textContent = item.name || item.id;
     const sub = document.createElement('div'); sub.className = 'cred-card-sub'; sub.textContent = item.id;
     titles.append(h3, sub); idWrap.append(av, titles);
-    const chip = document.createElement('span'); chip.className = `status-chip ${item.configured ? 'good' : 'warn'}`; chip.textContent = item.configured ? '已启用' : '待配置';
+    const chip = document.createElement('span'); chip.className = `status-chip ${item.paused ? 'warn' : item.configured ? 'good' : 'bad'}`; chip.textContent = item.paused ? (item.auto_disabled_reason === 'expired' ? '到期停用' : '已暂停') : (item.configured ? '已启用' : '配置缺失');
     head.append(idWrap, chip);
 
     const meta = document.createElement('div'); meta.className = 'cred-meta-grid';

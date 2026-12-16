@@ -54,6 +54,14 @@ class GeoResolver:
         now = time.monotonic()
         if not force and now - self._last_save < 5.0:
             return
+        if len(self._entries) > 4096:
+            now_wall = time.time()
+            expired = [k for k, v in self._entries.items() if v.get("expires_at", 0) <= now_wall]
+            for k in expired:
+                self._entries.pop(k, None)
+            while len(self._entries) > 4096:
+                oldest = min(self._entries, key=lambda k: self._entries[k].get("expires_at", 0))
+                self._entries.pop(oldest, None)
         snapshot = dict(self._entries)
         self._last_save = now
         try:
@@ -159,8 +167,11 @@ class GeoResolver:
                     self._in_flight[ip] = future
                 pending[future] = ip
 
-        if pending and wait_seconds > 0:
-            done, not_done = wait(pending.keys(), timeout=wait_seconds)
+        if pending:
+            if wait_seconds > 0:
+                done, not_done = wait(pending.keys(), timeout=wait_seconds)
+            else:
+                done, not_done = set(), set(pending.keys())
             for future in done:
                 ip = pending[future]
                 try:

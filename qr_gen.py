@@ -372,15 +372,19 @@ def _penalty(modules: list[list[int]]) -> int:
     size = len(modules)
     score = 0
     dark = 0
-    # Rule 1 (runs >= 5) & Rule 3 (finder-like patterns)
+    # Rule 1 (runs >= 5) & Rule 3 (1:1:3:1:1 finder-like pattern with 4 light modules)
     for r in range(size):
         row = modules[r]
         run_val = row[0]
         run_len = 1
+        bits = row[0]
         dark += run_val
         for c in range(1, size):
             v = row[c]
             dark += v
+            bits = ((bits << 1) & 0x7FF) | v
+            if c >= 10 and bits in (0b00001011101, 0b10111010000):
+                score += 40
             if v == run_val:
                 run_len += 1
             else:
@@ -394,8 +398,12 @@ def _penalty(modules: list[list[int]]) -> int:
     for c in range(size):
         run_val = modules[0][c]
         run_len = 1
+        bits = run_val
         for r in range(1, size):
             v = modules[r][c]
+            bits = ((bits << 1) & 0x7FF) | v
+            if r >= 10 and bits in (0b00001011101, 0b10111010000):
+                score += 40
             if v == run_val:
                 run_len += 1
             else:

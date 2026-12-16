@@ -10,6 +10,8 @@ import uuid
 
 from archive import AccessArchive
 from management import ManagementStore
+from notifier import AlertNotifier
+from qr_gen import QRCache
 import server as application
 
 
@@ -20,36 +22,93 @@ class CredentialSimulator:
             "name": "服务器旧凭据",
             "owner_user_id": "",
             "created_at": "",
+            "note": "",
+            "expires_at": "",
+            "enabled": True,
+            "paused": False,
+            "auto_disabled_reason": "",
             "protected": True,
             "configured": True,
-            "uri": "vless://local-preview-only@example.invalid:443#preview",
+            "egress": {"tag": "socks-egress", "protocol": "socks", "address": "198.51.100.10", "port": 1080, "dedicated": False},
+            "uri": "vless://00000000-0000-0000-0000-000000000001@example.invalid:443?encryption=none&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=previewkey&type=tcp#preview",
         }]
 
     def __call__(self, payload: dict, socket_path: str = "") -> dict:
         action = str(payload.get("action") or "list")
+        if action == "probe_egress":
+            tag_filter = str(payload.get("tag") or "").strip()
+            tags = {item["egress"]["tag"]: item["egress"] for item in self.items if item.get("egress")}
+            probes = [
+                {
+                    "tag": tag, "address": eg["address"], "port": eg["port"],
+                    "status": "ok", "latency_ms": 42, "exit_ip": eg["address"],
+                    "error": "", "referenced": True,
+                    "checked_at": application.datetime.now(application.timezone.utc).isoformat(timespec="seconds"),
+                }
+                for tag, eg in tags.items()
+                if not tag_filter or tag == tag_filter
+            ]
+            return {"ok": True, "action": action, "probes": probes}
+        if action == "list_backups":
+            return {"ok": True, "action": action, "backups": []}
+
         changed_id = str(payload.get("id") or "")
         if action == "add":
             changed_id = f"device-{uuid.uuid4().hex[:12]}@internal"
+            raw_eg = str(payload.get("egress_proxy") or "").strip()
+            parts = raw_eg.split(":") if raw_eg else []
+            egress = (
+                {"tag": f"socks-preview-{parts[0].split('.')[-1]}", "protocol": "socks", "address": parts[0], "port": int(parts[1]), "dedicated": True}
+                if len(parts) >= 2 and parts[1].isdigit()
+                else {"tag": "socks-egress", "protocol": "socks", "address": "198.51.100.10", "port": 1080, "dedicated": False}
+            )
             self.items.append({
-                "id": changed_id, "name": str(payload.get("name") or "Device"),
+                "id": changed_id,
+                "name": str(payload.get("name") or "Device"),
                 "owner_user_id": str(payload.get("owner_user_id") or ""),
-                "created_at": application.datetime.now(
-                    application.timezone.utc
-                ).isoformat(timespec="seconds"),
-                "protected": False, "configured": True,
-                "uri": f"vless://local-preview-{uuid.uuid4()}@example.invalid:443#preview",
+                "created_at": application.datetime.now(application.timezone.utc).isoformat(timespec="seconds"),
+                "note": str(payload.get("note") or ""),
+                "expires_at": str(payload.get("expires_at") or ""),
+                "enabled": True,
+                "paused": False,
+                "auto_disabled_reason": "",
+                "protected": False,
+                "configured": True,
+                "egress": egress,
+                "uri": f"vless://{uuid.uuid4()}@example.invalid:443?encryption=none&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=previewkey&type=tcp#{payload.get('name') or 'preview'}",
             })
-        else:
+        elif action != "list":
             item = next((value for value in self.items if value["id"] == changed_id), None)
-            if item is None and action != "list":
+            if item is None:
                 return {"ok": False, "kind": "request", "error": "找不到该凭据"}
             if action == "rename":
                 item["name"] = str(payload.get("name") or item["name"])
             elif action == "assign":
                 item["owner_user_id"] = str(payload.get("owner_user_id") or "")
+            elif action == "toggle":
+                enabled = bool(payload.get("enabled"))
+                item["enabled"] = enabled
+                item["paused"] = not enabled
+                item["configured"] = enabled
+                item["auto_disabled_reason"] = "" if enabled else str(payload.get("reason") or "")
+            elif action == "rotate_uuid":
+                item["uri"] = f"vless://{uuid.uuid4()}@example.invalid:443?encryption=none&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=previewkey&type=tcp#{item['name']}"
+            elif action == "update_meta":
+                if "note" in payload:
+                    item["note"] = str(payload.get("note") or "")
+                if "expires_at" in payload:
+                    item["expires_at"] = str(payload.get("expires_at") or "")
+            elif action == "set_egress":
+                raw_eg = str(payload.get("egress_proxy") or "").strip()
+                parts = raw_eg.split(":") if raw_eg else []
+                item["egress"] = (
+                    {"tag": f"socks-preview-{parts[0].split('.')[-1]}", "protocol": "socks", "address": parts[0], "port": int(parts[1]), "dedicated": True}
+                    if len(parts) >= 2 and parts[1].isdigit()
+                    else {"tag": "socks-egress", "protocol": "socks", "address": "198.51.100.10", "port": 1080, "dedicated": False}
+                )
             elif action == "delete":
                 self.items.remove(item)
-            elif action != "list":
+            else:
                 return {"ok": False, "kind": "request", "error": "不支持的操作"}
         return {"ok": True, "changed_id": changed_id, "credentials": list(self.items)}
 
@@ -61,7 +120,7 @@ class PreviewGeoResolver:
     def _unavailable(note: str) -> dict:
         return {"label": "本地预览", "isp": "", "asn": "", "available": False, "note": note}
 
-    def resolve_many(self, ips: list[str], max_items: int = 32) -> dict:
+    def resolve_many(self, ips: list[str], max_items: int = 32, wait_seconds: float = 0.0) -> dict:
         return {ip: self._unavailable("本地预览未请求外部地理服务") for ip in ips[:max_items]}
 
 
@@ -136,17 +195,37 @@ def main() -> None:
         "created_at": application.datetime.now(
             application.timezone.utc
         ).isoformat(timespec="seconds"),
+        "note": "本地预览凭据",
+        "expires_at": "",
+        "enabled": True,
+        "paused": False,
+        "auto_disabled_reason": "",
         "protected": False, "configured": True,
-        "uri": "vless://local-demo-only@example.invalid:443#preview",
+        "egress": {"tag": "socks-egress", "protocol": "socks", "address": "198.51.100.10", "port": 1080, "dedicated": False},
+        "uri": f"vless://{uuid.uuid4()}@example.invalid:443?encryption=none&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=previewkey&type=tcp#demo",
     })
     application.request_credential_admin = simulator
     application.LogHandler._analyze_range = preview_analysis
     httpd = ThreadingHTTPServer(("127.0.0.1", 8765), application.LogHandler)
+    httpd.cert_path = ""
     httpd.management = management
     httpd.login_lock = threading.Lock()
     httpd.login_failures = {}
     httpd.analysis_cache = {}
     httpd.analysis_lock = threading.Lock()
+    httpd.analysis_key_locks = {}
+    httpd.credentials_lock = threading.Lock()
+    httpd.credentials_fetch_lock = threading.Lock()
+    httpd.credentials_cache = None
+    httpd.service_status_lock = threading.Lock()
+    httpd.service_status_cache = None
+    httpd.egress_health_lock = threading.Lock()
+    httpd.egress_health_map = {}
+    httpd.backups_lock = threading.Lock()
+    httpd.backups_cache = None
+    httpd.qr_cache = QRCache(max_entries=64)
+    httpd.notifier = AlertNotifier(management.get_settings)
+    httpd.usage_meter = None
     httpd.preview_mode = True
     httpd.registry_path = temporary.name + "/devices.json"
     httpd.registered_devices = [
@@ -160,14 +239,14 @@ def main() -> None:
     httpd.access_archive.ingest([
         {
             "journal_cursor": "preview-1", "timestamp": preview_now.isoformat(timespec="seconds"),
-            "epoch_us": int(preview_now.timestamp() * 1_000_000), "device_id": "device-demo@internal",
-            "source_ip": "198.51.100.24", "target": "example.com", "target_port": 443,
+            "epoch_us": int(preview_now.timestamp() * 1_000_000) - 1_000_000, "device_id": "legacy-shared@internal",
+            "source_ip": "203.0.113.42", "target": "example.net", "target_port": 443,
             "transport": "tcp", "route": "direct",
         },
         {
             "journal_cursor": "preview-2", "timestamp": preview_now.isoformat(timespec="seconds"),
-            "epoch_us": int(preview_now.timestamp() * 1_000_000) - 1_000_000, "device_id": "legacy-shared@internal",
-            "source_ip": "203.0.113.42", "target": "example.net", "target_port": 443,
+            "epoch_us": int(preview_now.timestamp() * 1_000_000), "device_id": "device-demo@internal",
+            "source_ip": "198.51.100.24", "target": "example.com", "target_port": 443,
             "transport": "tcp", "route": "direct",
         },
     ], "preview-2")
@@ -180,6 +259,8 @@ def main() -> None:
         pass
     finally:
         httpd.server_close()
+        httpd.access_archive.close()
+        management.close()
         temporary.cleanup()
 
 

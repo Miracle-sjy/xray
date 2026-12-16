@@ -84,6 +84,8 @@ class ManagementStore:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._schema_lock = threading.Lock()
+        self._conn_lock = threading.Lock()
+        self._connections: list[sqlite3.Connection] = []
         self._local = threading.local()
         self._initialize()
 
@@ -99,14 +101,27 @@ class ManagementStore:
                 except sqlite3.Error:
                     pass
                 self._local.conn = None
-        connection = sqlite3.connect(self.path, timeout=5)
+        connection = sqlite3.connect(self.path, timeout=5, check_same_thread=False)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout=5000")
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA temp_store=MEMORY")
         connection.execute("PRAGMA cache_size=-2000")
         self._local.conn = connection
+        with self._conn_lock:
+            self._connections.append(connection)
         return connection
+
+    def close(self) -> None:
+        with self._conn_lock:
+            conns = list(self._connections)
+            self._connections.clear()
+        self._local = threading.local()
+        for conn in conns:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
     @contextmanager
     def _connection(self):
@@ -536,6 +551,114 @@ class ManagementStore:
                 """,
                 (credential_id, direction, int(value_bytes), utc_now()),
             )
+
+    def record_stats_poll(
+        self,
+        stats: dict[str, dict[str, int]],
+        owners: dict[str, str] | None = None,
+        *,
+        source: str = "xray-stats",
+    ) -> int:
+        """Atomically compare & advance checkpoints and persist traffic deltas in one transaction."""
+        if not stats:
+            return 0
+        owners = owners or {}
+        with self._connection() as connection:
+            existing = {
+                (str(r["credential_id"]), str(r["direction"])): int(r["value_bytes"])
+                for r in connection.execute(
+                    "SELECT credential_id, direction, value_bytes FROM usage_checkpoints"
+                ).fetchall()
+            }
+
+        checkpoint_updates: list[tuple[str, str, int, str]] = []
+        traffic_deltas: list[tuple[str, int, int]] = []
+        now = utc_now()
+        for raw_cid, directions in stats.items():
+            cid = str(raw_cid or "").strip()[:160]
+            if not cid or not isinstance(directions, dict):
+                continue
+            b_in = b_out = 0
+            for direction, raw_val in directions.items():
+                if direction not in ("uplink", "downlink"):
+                    continue
+                current = max(0, int(raw_val))
+                previous = existing.get((cid, direction))
+                if previous != current:
+                    checkpoint_updates.append((cid, direction, current, now))
+                if previous is None:
+                    delta = current
+                elif current >= previous:
+                    delta = current - previous
+                else:
+                    delta = current
+                if delta > 0:
+                    if direction == "downlink":
+                        b_in += delta
+                    else:
+                        b_out += delta
+            if b_in or b_out:
+                traffic_deltas.append((cid, b_in, b_out))
+
+        if not checkpoint_updates and not traffic_deltas:
+            return 0
+
+        target_month = self.current_month()
+        target_day = datetime.now().strftime("%Y-%m-%d")
+        clean_source = " ".join(str(source or "xray-stats").split())[:40] or "xray-stats"
+        owner_usage_queue: list[tuple[str, str, int, int]] = []
+
+        with self._connection() as connection:
+            if checkpoint_updates:
+                connection.executemany(
+                    """
+                    INSERT INTO usage_checkpoints(credential_id, direction, value_bytes, observed_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(credential_id, direction) DO UPDATE SET
+                        value_bytes=excluded.value_bytes, observed_at=excluded.observed_at
+                    """,
+                    checkpoint_updates,
+                )
+            for cid, b_in, b_out in traffic_deltas:
+                connection.execute(
+                    """
+                    INSERT INTO credential_traffic(
+                        credential_id, month, bytes_in, bytes_out, source, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(credential_id, month, source)
+                    DO UPDATE SET
+                        bytes_in = credential_traffic.bytes_in + excluded.bytes_in,
+                        bytes_out = credential_traffic.bytes_out + excluded.bytes_out,
+                        updated_at = excluded.updated_at
+                    """,
+                    (cid, target_month, b_in, b_out, clean_source, now),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO credential_traffic_daily(
+                        credential_id, day, bytes_in, bytes_out, source, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(credential_id, day, source)
+                    DO UPDATE SET
+                        bytes_in = credential_traffic_daily.bytes_in + excluded.bytes_in,
+                        bytes_out = credential_traffic_daily.bytes_out + excluded.bytes_out,
+                        updated_at = excluded.updated_at
+                    """,
+                    (cid, target_day, b_in, b_out, clean_source, now),
+                )
+                owner_id = owners.get(cid, "")
+                if owner_id:
+                    owner_usage_queue.append((owner_id, cid, b_in, b_out))
+
+        for owner_id, cid, b_in, b_out in owner_usage_queue:
+            try:
+                self.add_usage(
+                    user_id=owner_id, credential_id=cid,
+                    bytes_in=b_in, bytes_out=b_out, source=clean_source,
+                )
+            except Exception:
+                pass
+        return len(traffic_deltas)
 
     @staticmethod
     def current_month() -> str:

@@ -168,7 +168,7 @@
         <div>
           <p class="eyebrow">CREDENTIAL VAULT</p>
           <h2 class="page-title">设备凭据</h2>
-          <p class="page-subtitle">每行清晰展示凭据、实时出口健康度、策略配额与全生命周期操作。</p>
+          <p class="page-subtitle">每行清晰展示凭据、实时出口健康度、到期策略与全生命周期操作。</p>
         </div>
         <div class="page-actions">
           <button id="refresh-credentials" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
@@ -430,7 +430,7 @@
 
       <section class="sys-grid">
         <article class="card section-card">
-          <div class="section-head"><div><h2>告警通知推送</h2><p>出口异常离线或凭据到期/超额自动熔断时主动通知</p></div></div>
+          <div class="section-head"><div><h2>告警通知推送</h2><p>出口异常离线或凭据到期自动停用时主动通知</p></div></div>
           <form id="notify-form" class="form">
             <label>Telegram Bot Token（留空不变，清空请填单空格再保存）
               <input id="set-tg-token" class="mono" placeholder="例如 123456:ABC-DEF..." autocomplete="off">
@@ -442,7 +442,7 @@
               <input id="set-webhook" class="mono" placeholder="https://..." autocomplete="off">
             </label>
             <label class="check-row"><input id="set-alert-egress" type="checkbox" checked> 出口代理探测异常时推送告警</label>
-            <label class="check-row"><input id="set-alert-policy" type="checkbox" checked> 凭据到期或超额自动停用时推送告警</label>
+            <label class="check-row"><input id="set-alert-policy" type="checkbox" checked> 凭据到期自动停用时推送告警</label>
             <div class="actions">
               <button class="button primary sm" type="submit">保存通知配置</button>
               <button id="test-notify" class="button sm" type="button">发送测试消息</button>
@@ -557,19 +557,6 @@
   </form>
 </dialog>
 
-<dialog id="rename-dialog">
-  <form id="rename-form" class="dialog-body form" method="dialog">
-    <p class="eyebrow">RENAME</p>
-    <h2>重命名凭据</h2>
-    <p class="muted">仅修改显示名称，不更改 UUID；二维码备注会自动同步更新。</p>
-    <label>新名称<input id="rename-value" maxlength="40" required></label>
-    <div class="dialog-actions">
-      <button class="button" data-close="rename-dialog" type="button">取消</button>
-      <button class="button primary" type="submit">保存名称</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="plan-dialog">
   <form id="plan-form" class="dialog-body form" method="dialog">
     <p class="eyebrow">NEW PLAN</p>
@@ -643,7 +630,6 @@ let credentialUsage = [];
 let billingPlans = [];
 let selectedBillingMonth = '';
 let credEgressFilter = 'all';
-let pendingRenameItem = null;
 let pendingEgressItem = null;
 let pendingMetaItem = null;
 let pendingDeleteItem = null;
@@ -708,6 +694,10 @@ function billingMoney(cents, currency = 'CNY') {
   return new Intl.NumberFormat('zh-CN', {style: 'currency', currency}).format((Number(cents) || 0) / 100);
 }
 
+function escXml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+}
+
 /* Multi-client config converter (VLESS Reality -> Clash/Mihomo YAML & sing-box JSON) */
 function buildClientExports(vlessUri, fallbackName) {
   if (!vlessUri || !vlessUri.startsWith('vless://')) {
@@ -716,7 +706,7 @@ function buildClientExports(vlessUri, fallbackName) {
   try {
     const u = new URL(vlessUri);
     const uuid = decodeURIComponent(u.username);
-    const host = u.hostname;
+    const host = u.hostname.replace(/^\[|\]$/g, '');
     const port = Number(u.port || 443);
     const q = u.searchParams;
     const name = decodeURIComponent((u.hash || '').slice(1)) || fallbackName || 'Xray-Node';
@@ -729,20 +719,20 @@ function buildClientExports(vlessUri, fallbackName) {
 
     const clashLines = [
       'proxies:',
-      `  - name: "${name.replace(/"/g, '\\"')}"`,
+      `  - name: "${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`,
       '    type: vless',
-      `    server: ${host}`,
+      `    server: "${host}"`,
       `    port: ${port}`,
-      `    uuid: ${uuid}`,
+      `    uuid: "${uuid}"`,
       `    network: ${net}`,
       '    tls: true',
       '    udp: true',
       ...(flow ? [`    flow: ${flow}`] : []),
-      ...(sni ? [`    servername: ${sni}`] : []),
+      ...(sni ? [`    servername: "${sni}"`] : []),
       `    client-fingerprint: ${fp}`,
       '    reality-opts:',
-      `      public-key: ${pbk}`,
-      ...(sid ? [`      short-id: ${sid}`] : []),
+      `      public-key: "${pbk}"`,
+      ...(sid ? [`      short-id: "${sid}"`] : []),
     ];
 
     const sbObj = {
@@ -792,11 +782,11 @@ function renderAreaChartSVG(container, series) {
   }).join('');
 
   const xLabels = pts.filter((_, i) => i % 4 === 0 || i === pts.length - 1).map((p) =>
-    `<text class="chart-axis" x="${p.x.toFixed(1)}" y="${h - 6}" text-anchor="middle">${p.label}</text>`
+    `<text class="chart-axis" x="${p.x.toFixed(1)}" y="${h - 6}" text-anchor="middle">${escXml(p.label)}</text>`
   ).join('');
 
   const dots = pts.map((p) =>
-    `<circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3"><title>${p.date} · ${Number(p.count).toLocaleString('zh-CN')} 次连接</title></circle>`
+    `<circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3"><title>${escXml(p.date)} · ${Number(p.count).toLocaleString('zh-CN')} 次连接</title></circle>`
   ).join('');
 
   container.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="24小时连接趋势">
@@ -832,12 +822,12 @@ function renderDailyBarChartSVG(container, series) {
     const upH = (Number(s.bytes_out || 0) / maxVal) * innerH;
     const downY = padT + innerH - downH;
     const upY = downY - upH;
-    const tip = `${s.day}\n总计: ${billingBytes(s.total_bytes)}\n上行: ${billingBytes(s.bytes_out)}\n下行: ${billingBytes(s.bytes_in)}`;
+    const tip = escXml(`${s.day}\n总计: ${billingBytes(s.total_bytes)}\n上行: ${billingBytes(s.bytes_out)}\n下行: ${billingBytes(s.bytes_in)}`);
     return `<g>
       <title>${tip}</title>
       ${downH > 0 ? `<rect class="chart-bar-down" x="${x.toFixed(1)}" y="${downY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, downH).toFixed(1)}"/>` : ''}
       ${upH > 0 ? `<rect class="chart-bar-up" x="${x.toFixed(1)}" y="${upY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, upH).toFixed(1)}"/>` : ''}
-      ${(i % 2 === 0 || i === series.length - 1) ? `<text class="chart-axis" x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${s.label}</text>` : ''}
+      ${(i % 2 === 0 || i === series.length - 1) ? `<text class="chart-axis" x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${escXml(s.label)}</text>` : ''}
     </g>`;
   }).join('');
 
@@ -1066,7 +1056,7 @@ function renderCredentials() {
     const egressBtn = btn('出口');
     egressBtn.addEventListener('click', () => openEgressDialog(item));
     const metaBtn = btn('管理');
-    metaBtn.title = '改名、备注、到期/配额与轮换 UUID';
+    metaBtn.title = '改名、备注、到期时间、轮换 UUID 与删除';
     metaBtn.addEventListener('click', () => openMetaDialog(item));
     actions.append(qr, egressBtn, metaBtn);
 
@@ -1144,12 +1134,6 @@ async function showCredentialQr(item) {
 }
 window.__openCredentialQr = showCredentialQr;
 
-function openRenameDialog(item) {
-  pendingRenameItem = item;
-  $('#rename-value').value = item.name || '';
-  $('#rename-dialog').showModal();
-  $('#rename-value').select();
-}
 function openMetaDialog(item) {
   pendingMetaItem = item;
   $('#meta-dialog-title').textContent = `管理「${item.name}」`;
@@ -1197,14 +1181,6 @@ async function rotateUuid(item) {
     if (updated && updated.can_show_qr) showCredentialQr(updated);
   } catch (error) { feedback(String(error), true); }
 }
-async function deleteCredential(item) {
-  if (!confirm(`确认永久删除凭据“${item.name}”？\n使用该凭据的设备会立即断开，关联的独立出口规则也会一并清理。`)) return;
-  try {
-    await mutateCredential({action: 'delete', id: item.id});
-    feedback(`已删除凭据「${item.name}」`);
-  } catch (error) { feedback(String(error), true); }
-}
-
 /* Egress Health Monitor */
 function renderEgressTable(outbounds = []) {
   const body = $('#egress-body');
@@ -1737,18 +1713,6 @@ $('#egress-reset-default').addEventListener('click', async () => {
     $('#egress-dialog').close();
     feedback('已恢复为默认服务器出口');
   } catch (error) { $('#egress-form-error').textContent = String(error.message || error); }
-  finally { btnEl.disabled = false; }
-});
-
-$('#rename-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (!pendingRenameItem) return;
-  const btnEl = event.submitter; btnEl.disabled = true;
-  try {
-    await mutateCredential({action: 'rename', id: pendingRenameItem.id, name: $('#rename-value').value});
-    $('#rename-dialog').close();
-    feedback('设备名称已更新，二维码备注已自动同步');
-  } catch (error) { feedback(String(error), true); }
   finally { btnEl.disabled = false; }
 });
 

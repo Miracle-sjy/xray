@@ -96,40 +96,7 @@ class XrayStatsMeter:
             for item in self.credential_loader()
             if item.get("id")
         }
-        updated_credentials = 0
-        for credential_id, directions in stats.items():
-            deltas = {"bytes_in": 0, "bytes_out": 0}
-            for direction, current in directions.items():
-                previous = self.management.usage_checkpoint(credential_id, direction)
-                self.management.save_usage_checkpoint(credential_id, direction, current)
-                if previous is None:
-                    delta = current
-                elif current >= previous:
-                    delta = current - previous
-                else:
-                    # Xray process restarted and reset its in-memory counter
-                    delta = current
-                if delta > 0:
-                    deltas["bytes_in" if direction == "downlink" else "bytes_out"] += delta
-            if deltas["bytes_in"] or deltas["bytes_out"]:
-                self.management.add_credential_traffic(
-                    credential_id,
-                    bytes_in=deltas["bytes_in"],
-                    bytes_out=deltas["bytes_out"],
-                    source="xray-stats",
-                )
-                updated_credentials += 1
-                owner_id = owners.get(credential_id, "")
-                if owner_id:
-                    try:
-                        self.management.add_usage(
-                            user_id=owner_id, credential_id=credential_id,
-                            bytes_in=deltas["bytes_in"], bytes_out=deltas["bytes_out"],
-                            source="xray-stats",
-                        )
-                    except Exception:
-                        pass
-        return updated_credentials
+        return self.management.record_stats_poll(stats, owners, source="xray-stats")
 
     def poll_once(self) -> dict:
         if not self.stats_server:

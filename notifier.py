@@ -29,6 +29,8 @@ class AlertNotifier:
                 raise RuntimeError(f"Telegram HTTP {resp.status}")
 
     def _send_webhook(self, url: str, title: str, text: str) -> None:
+        if not url.startswith(("https://", "http://")):
+            raise ValueError("Webhook URL 必须使用 http:// 或 https://")
         body = json.dumps({
             "title": title,
             "text": text,
@@ -84,6 +86,9 @@ class AlertNotifier:
             return
         now = time.monotonic()
         with self._lock:
+            if len(self._last_sent) > 256:
+                cutoff = now - self.cooldown_seconds * 2
+                self._last_sent = {k: ts for k, ts in self._last_sent.items() if ts > cutoff}
             last = self._last_sent.get(key, 0.0)
             if now - last < self.cooldown_seconds:
                 return

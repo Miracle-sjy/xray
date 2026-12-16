@@ -70,12 +70,13 @@ def load_json(path: Path) -> dict:
 
 def write_json_atomic(path: Path, payload: dict) -> None:
     original = path.stat()
+    safe_mode = (stat.S_IMODE(original.st_mode) & 0o640) or 0o640
     temporary = path.with_name(f"{path.stem}.credential-new{path.suffix}")
     temporary.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    os.chmod(temporary, stat.S_IMODE(original.st_mode))
+    os.chmod(temporary, safe_mode)
     if hasattr(os, "chown"):
         os.chown(temporary, original.st_uid, original.st_gid)
     os.replace(temporary, path)
@@ -466,11 +467,12 @@ def commit_config_and_registry(config: dict, registry: dict) -> None:
         f"{CONFIG_PATH.stem}.credential-validate{CONFIG_PATH.suffix}"
     )
     original_stat = CONFIG_PATH.stat()
+    safe_mode = (stat.S_IMODE(original_stat.st_mode) & 0o640) or 0o640
     temporary.write_text(
         json.dumps(config, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    os.chmod(temporary, stat.S_IMODE(original_stat.st_mode))
+    os.chmod(temporary, safe_mode)
     if hasattr(os, "chown"):
         os.chown(temporary, original_stat.st_uid, original_stat.st_gid)
     try:
@@ -484,6 +486,8 @@ def commit_config_and_registry(config: dict, registry: dict) -> None:
     registry_backup = BACKUP_DIR / f"devices-{stamp}.json"
     shutil.copy2(CONFIG_PATH, config_backup)
     shutil.copy2(REGISTRY_PATH, registry_backup)
+    os.chmod(config_backup, 0o600)
+    os.chmod(registry_backup, 0o600)
     try:
         write_json_atomic(REGISTRY_PATH, registry)
         write_json_atomic(CONFIG_PATH, config)

@@ -130,6 +130,9 @@ def load_device_registry(path: str) -> list[dict]:
             "id": device_id,
             "name": name or device_id,
             "owner_user_id": str(item.get("owner_user_id") or ""),
+            "enabled": bool(item.get("enabled", True)),
+            "protected": device_id == "legacy-shared@internal",
+            "expires_at": str(item.get("expires_at") or ""),
         })
     return devices
 
@@ -434,6 +437,20 @@ class LogHandler(BaseHTTPRequestHandler):
                 cached = getattr(self.server, "credentials_cache", None)
                 if cached and cached["expires_at"] > now:
                     return list(cached["items"])
+        fetch_lock = getattr(self.server, "credentials_fetch_lock", None)
+        if fetch_lock is not None:
+            with fetch_lock:
+                if not force and lock is not None:
+                    with lock:
+                        cached = getattr(self.server, "credentials_cache", None)
+                        if cached and cached["expires_at"] > time.monotonic():
+                            return list(cached["items"])
+                result = request_credential_admin({"action": "list"})
+                if not result.get("ok"):
+                    raise RuntimeError(result.get("error") or "凭据读取失败")
+                items = list(result.get("credentials") or [])
+                self._set_credentials_cache(items)
+                return items
         result = request_credential_admin({"action": "list"})
         if not result.get("ok"):
             raise RuntimeError(result.get("error") or "凭据读取失败")
@@ -511,11 +528,29 @@ class LogHandler(BaseHTTPRequestHandler):
         lock = getattr(self.server, "egress_health_lock", None)
         if lock is not None:
             with lock:
-                current = getattr(self.server, "egress_health_map", {})
-                for p in probes:
-                    current[p["tag"]] = p
-                self.server.egress_health_map = current
+                if not tag:
+                    self.server.egress_health_map = {p["tag"]: p for p in probes}
+                else:
+                    current = dict(getattr(self.server, "egress_health_map", {}))
+                    for p in probes:
+                        current[p["tag"]] = p
+                    self.server.egress_health_map = current
         return probes
+
+    def _prune_stale_egress_health(self, credentials: list[dict]) -> None:
+        lock = getattr(self.server, "egress_health_lock", None)
+        if lock is None:
+            return
+        active_tags = {
+            str((c.get("egress") or {}).get("tag") or "")
+            for c in credentials
+            if isinstance(c.get("egress"), dict)
+        } | {"socks-egress"}
+        with lock:
+            current = getattr(self.server, "egress_health_map", {})
+            self.server.egress_health_map = {
+                k: v for k, v in current.items() if k in active_tags
+            }
 
     def _egress_health_payload(self) -> dict:
         credentials = self._all_credentials()
@@ -763,6 +798,9 @@ class LogHandler(BaseHTTPRequestHandler):
             key_locks = getattr(self.server, "analysis_key_locks", None)
             if key_locks is None:
                 key_locks = self.server.analysis_key_locks = {}
+            if len(key_locks) > 64:
+                for stale_k in [k for k, lk in key_locks.items() if k != cache_key and not lk.locked()]:
+                    key_locks.pop(stale_k, None)
             key_lock = key_locks.setdefault(cache_key, threading.Lock())
 
         with key_lock:
@@ -1118,6 +1156,8 @@ class LogHandler(BaseHTTPRequestHandler):
             self.server.registered_devices = load_device_registry(self.server.registry_path)
             refreshed = list(result.get("credentials") or [])
             self._set_credentials_cache(refreshed)
+            if action in ("delete", "set_egress", "add"):
+                self._prune_stale_egress_health(refreshed)
             self._invalidate_backups_cache()
             with self.server.analysis_lock:
                 self.server.analysis_cache.clear()
@@ -1471,10 +1511,9 @@ class LogHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/account/password":
                 new_password = str(payload.get("new_password") or payload.get("password") or "")
                 current_password = str(payload.get("current_password") or "")
-                if current_password:
-                    self.server.management.change_own_password(user["id"], current_password, new_password)
-                else:
-                    self.server.management.reset_password(user["id"], new_password)
+                if not current_password:
+                    raise ValueError("请输入当前密码")
+                self.server.management.change_own_password(user["id"], current_password, new_password)
                 self._audit("account.password_reset", target_type="user", target_id=user["id"], actor=user)
                 self._send_json(200, {"ok": True, "reauthenticate": True})
                 return
@@ -1531,6 +1570,7 @@ class LogHandler(BaseHTTPRequestHandler):
                 self.server.registered_devices = load_device_registry(self.server.registry_path)
                 refreshed = list(res.get("credentials") or [])
                 self._set_credentials_cache(refreshed)
+                self._prune_stale_egress_health(refreshed)
                 self._invalidate_backups_cache()
                 with self.server.analysis_lock:
                     self.server.analysis_cache.clear()
@@ -1806,31 +1846,25 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
                 except Exception:
                     pass
 
-            # 3. Credential expiry enforcement (every 60s; no-op unless a credential has an expiry set)
+            # 3. Credential expiry enforcement (every 60s; reads devices.json directly so
+            # zero root socket / xray subprocesses are spawned unless a credential actually expired)
             if now - last_policy >= 60.0:
                 last_policy = now
                 try:
-                    with server.credentials_lock:
-                        cached = server.credentials_cache
-                    if cached and cached.get("items") and cached.get("expires_at", 0) > time.monotonic():
-                        creds = list(cached["items"])
-                    else:
-                        res = request_credential_admin({"action": "list"})
-                        creds = list(res.get("credentials") or []) if res.get("ok") else []
-                        if creds:
-                            with server.credentials_lock:
-                                server.credentials_cache = {"expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS, "items": creds}
-
+                    reg_items = load_device_registry(server.registry_path)
+                    if reg_items:
+                        server.registered_devices = reg_items
                     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                    for c in creds:
+                    for c in reg_items:
                         exp = str(c.get("expires_at") or "")
-                        if c.get("protected") or not c.get("enabled") or not exp or exp > now_iso:
+                        if c.get("protected") or not c.get("enabled", True) or not exp or exp > now_iso:
                             continue
                         tr = request_credential_admin({
                             "action": "toggle", "id": c["id"], "enabled": False, "reason": "expired",
                         })
                         if not tr.get("ok"):
                             continue
+                        server.registered_devices = load_device_registry(server.registry_path)
                         with server.credentials_lock:
                             server.credentials_cache = {
                                 "expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS,
@@ -1903,6 +1937,7 @@ def main() -> None:
     server.analysis_cache = {}
     server.analysis_lock = threading.Lock()
     server.credentials_lock = threading.Lock()
+    server.credentials_fetch_lock = threading.Lock()
     server.credentials_cache = None
     server.service_status_lock = threading.Lock()
     server.service_status_cache = None
