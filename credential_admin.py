@@ -356,7 +356,7 @@ def probe_socks5_outbound(outbound: dict, *, timeout: float = 5.5) -> dict:
                 pass
 
 
-def probe_egress_outbounds(config: dict, target_tag: str = "") -> list[dict]:
+def probe_egress_outbounds(config: dict, target_tag: str = "", registry: dict | None = None) -> list[dict]:
     socks_outbounds = [
         ob for ob in config.get("outbounds", [])
         if str(ob.get("protocol") or "").lower() == "socks"
@@ -372,6 +372,31 @@ def probe_egress_outbounds(config: dict, target_tag: str = "") -> list[dict]:
             results.append(future.result())
     order = {str(ob.get("tag") or ""): i for i, ob in enumerate(socks_outbounds)}
     results.sort(key=lambda r: order.get(r["tag"], 999))
+    # An outbound is "referenced" only by rules that can still match traffic:
+    # rules without a user filter (inbound/default rules), or user rules naming
+    # a credential that still exists (active client or paused registry entry).
+    known_users: set[str] = set()
+    for inbound in config.get("inbounds", []):
+        for client in (inbound.get("settings") or {}).get("clients", []) or []:
+            email = str(client.get("email") or "").strip()
+            if email:
+                known_users.add(email)
+    if registry:
+        known_users.update(
+            str(d.get("id") or "").strip() for d in registry.get("devices", []) if d.get("id")
+        )
+    referenced: set[str] = set()
+    for rule in config.get("routing", {}).get("rules", []):
+        tag = str(rule.get("outboundTag") or "").strip()
+        if not tag:
+            continue
+        rule_users = rule.get("user")
+        if not isinstance(rule_users, list) or not rule_users:
+            referenced.add(tag)
+        elif any(str(u or "").strip() in known_users for u in rule_users):
+            referenced.add(tag)
+    for item in results:
+        item["referenced"] = item["tag"] in referenced
     return results
 
 
@@ -825,8 +850,12 @@ def handle_request(request: dict) -> dict:
     action = str(request.get("action") or "list")
     if action == "probe_egress":
         config = load_json(CONFIG_PATH)
+        try:
+            registry = load_json(REGISTRY_PATH)
+        except (OSError, ValueError):
+            registry = None
         target_tag = str(request.get("tag") or "").strip()
-        return {"ok": True, "action": action, "probes": probe_egress_outbounds(config, target_tag)}
+        return {"ok": True, "action": action, "probes": probe_egress_outbounds(config, target_tag, registry)}
     if action == "list_backups":
         return {"ok": True, "action": action, "backups": list_backups()}
 

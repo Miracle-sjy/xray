@@ -1219,25 +1219,33 @@ async function deleteCredential(item) {
 function renderEgressTable(outbounds = []) {
   const body = $('#egress-body');
   const frag = document.createDocumentFragment();
-  let online = 0, errs = 0, latSum = 0, latCnt = 0;
+  let online = 0, errs = 0, latSum = 0, latCnt = 0, inUse = 0;
   for (const ob of outbounds) {
     const h = ob.health;
-    if (h?.status === 'ok') { online++; latSum += Number(h.latency_ms || 0); latCnt++; }
-    else if (h?.status === 'error') { errs++; }
+    const used = ob.in_use !== false;
+    if (used) {
+      inUse++;
+      if (h?.status === 'ok') { online++; latSum += Number(h.latency_ms || 0); latCnt++; }
+      else if (h?.status === 'error') { errs++; }
+    }
 
     const row = document.createElement('tr');
-    const stChip = !h
-      ? text('span', '待探测', 'status-chip warn')
-      : h.status === 'ok'
-        ? text('span', '在线', 'status-chip good pulse')
-        : text('span', '异常', 'status-chip bad');
+    if (!used) row.style.opacity = '0.55';
+    const stChip = !used
+      ? text('span', '未使用', 'status-chip warn')
+      : !h
+        ? text('span', '待探测', 'status-chip warn')
+        : h.status === 'ok'
+          ? text('span', '在线', 'status-chip good pulse')
+          : text('span', '异常', 'status-chip bad');
+    if (!used) stChip.title = '没有任何路由规则指向该出站，不影响在线设备，也不会触发告警';
 
     const latCell = !h
       ? text('td', '—', 'muted')
       : h.status === 'ok'
         ? wrap(renderLatencyBadge(h))
         : text('td', h.error || '超时', 'small-text');
-    if (h?.status === 'error') latCell.style.color = 'var(--red)';
+    if (h?.status === 'error' && used) latCell.style.color = 'var(--red)';
 
     const ipCell = document.createElement('td');
     if (h?.exit_ip) {
@@ -1248,7 +1256,7 @@ function renderEgressTable(outbounds = []) {
 
     const credsCell = document.createElement('td');
     const names = (ob.credentials || []).map((c) => c.name);
-    credsCell.append(text('span', names.length ? names.join('、') : '未绑定', names.length ? 'small-text' : 'muted small-text'));
+    credsCell.append(text('span', names.length ? names.join('、') : (used ? '默认路由' : '未绑定（遗留出站）'), names.length ? 'small-text' : 'muted small-text'));
 
     const actTd = document.createElement('td');
     const probeBtn = btn('测活');
@@ -1278,11 +1286,11 @@ function renderEgressTable(outbounds = []) {
     const r = document.createElement('tr'); const c = text('td', '暂无 SOCKS5 出口配置', 'muted'); c.colSpan = 7; r.append(c); frag.append(r);
   }
   body.replaceChildren(frag);
-  $('#eg-total').textContent = String(outbounds.length);
+  $('#eg-total').textContent = inUse === outbounds.length ? String(inUse) : `${inUse} (+${outbounds.length - inUse} 未使用)`;
   $('#eg-online').textContent = String(online);
   $('#eg-error').textContent = String(errs);
   $('#eg-avg-latency').textContent = latCnt ? `${Math.round(latSum / latCnt)} ms` : '—';
-  $('#nav-egress-badge').textContent = outbounds.length ? `${online}/${outbounds.length}` : '0';
+  $('#nav-egress-badge').textContent = inUse ? `${online}/${inUse}` : '0';
   const latest = outbounds.map((o) => o.health?.checked_at).filter(Boolean).sort().pop();
   $('#egress-feedback').textContent = latest ? `最近巡检时间：${fmt(latest)}` : '尚未执行首次测活，点击右上角立即探测';
 }
@@ -1294,57 +1302,82 @@ async function loadEgressHealth() {
   } catch (e) { feedback(String(e), true); }
 }
 
+function certView(cert) {
+  const state = cert?.state || 'unknown';
+  const hours = cert?.hours_left;
+  const remaining = hours == null ? '未知' : hours >= 48 ? `${Math.floor(hours / 24)} 天` : `${Math.max(0, Math.round(hours))} 小时`;
+  const map = {
+    ok: ['good', '自动续期中'],
+    renew_due: ['warn', '等待续期'],
+    critical: ['bad', '续期逾期'],
+    expired: ['bad', '已过期'],
+    unknown: ['warn', '未检测'],
+  };
+  const [cls, label] = map[state] || map.unknown;
+  return {cls, label, remaining};
+}
+
 /* Dashboard */
 async function loadDashboard(force = false) {
   const btnEl = $('#refresh-dashboard');
   if (btnEl) btnEl.disabled = true;
+  // Independent sections: one slow or failing endpoint must not blank the others.
+  const [aRes, tRes, sRes, eRes] = await Promise.allSettled([
+    api(`/api/analysis?since=1h${force ? '&refresh=1' : ''}`),
+    api('/api/trends'),
+    api('/api/system/overview'),
+    api('/api/egress/health'),
+  ]);
   try {
-    const [data, trends, sysData, egData] = await Promise.all([
-      api(`/api/analysis?since=1h${force ? '&refresh=1' : ''}`),
-      api('/api/trends'),
-      api('/api/system/overview'),
-      api('/api/egress/health'),
-    ]);
-    const m = data.analysis?.metrics || {};
-    $('#service-state').textContent = data.active ? 'Xray 核心运行正常' : 'Xray 服务未运行';
-    $('#analysis-summary').textContent = data.analysis?.headline || '没有分析结果';
-    $('#service-chip').className = `status-chip ${data.active ? 'good pulse' : 'bad'}`;
-    $('#service-chip').textContent = data.active ? '在线运行' : '已离线';
-    $('#service-orb').className = `service-orb ${data.active ? 'online' : 'offline'}`;
-    $('#metric-1h-accepted').textContent = Number(m.accepted || 0).toLocaleString('zh-CN');
-    $('#metric-1h-ips').textContent = `活跃来源 IP ${Number(m.unique_clients || 0)} 个 · 失败 ${Number(m.failures || 0)}`;
-    renderRouteBars(data.analysis?.routes || {});
-
-    const hourly = trends.hourly_connections || [];
-    const sum24 = hourly.reduce((acc, x) => acc + Number(x.count || 0), 0);
-    $('#trend-24h-total').textContent = `24h 共 ${sum24.toLocaleString('zh-CN')} 次`;
-    renderAreaChartSVG($('#dashboard-trend-chart'), hourly);
-
-    const host = sysData.host || {};
-    const cert = host.tls_cert || {};
-    const days = cert.days_left;
-    $('#metric-cert-days').textContent = days != null ? `${days} 天` : '未知';
-    const cChip = $('#metric-cert-chip');
-    cChip.className = `status-chip ${days != null && days < 15 ? 'bad' : days != null && days < 30 ? 'warn' : 'good'}`;
-    cChip.textContent = days != null && days < 15 ? '即将过期' : 'TLS 有效';
-    $('#metric-disk-sub').textContent = `磁盘余 ${billingBytes(host.disk_free_bytes)} · 内存 ${host.mem_percent || 0}%`;
-
-    const obs = egData.outbounds || [];
-    const on = obs.filter((o) => o.health?.status === 'ok').length;
-    const err = obs.filter((o) => o.health?.status === 'error').length;
-    $('#nav-egress-badge').textContent = obs.length ? `${on}/${obs.length}` : '0';
-    if (err > 0) {
-      $('#metric-egress-chip').className = 'status-chip bad';
-      $('#metric-egress-chip').textContent = `${err} 个异常`;
-    } else if (on > 0) {
-      $('#metric-egress-chip').className = 'status-chip good';
-      $('#metric-egress-chip').textContent = `${on}/${obs.length} 在线`;
+    if (aRes.status === 'fulfilled') {
+      const data = aRes.value;
+      const m = data.analysis?.metrics || {};
+      $('#service-state').textContent = data.active ? 'Xray 核心运行正常' : 'Xray 服务未运行';
+      $('#analysis-summary').textContent = data.analysis?.headline || '没有分析结果';
+      $('#service-chip').className = `status-chip ${data.active ? 'good pulse' : 'bad'}`;
+      $('#service-chip').textContent = data.active ? '在线运行' : '已离线';
+      $('#service-orb').className = `service-orb ${data.active ? 'online' : 'offline'}`;
+      $('#metric-1h-accepted').textContent = Number(m.accepted || 0).toLocaleString('zh-CN');
+      $('#metric-1h-ips').textContent = `活跃来源 IP ${Number(m.unique_clients || 0)} 个 · 失败 ${Number(m.failures || 0)}`;
+      renderRouteBars(data.analysis?.routes || {});
+    } else {
+      $('#service-state').textContent = '状态读取失败';
+      $('#analysis-summary').textContent = String(aRes.reason?.message || aRes.reason);
+      $('#service-chip').className = 'status-chip bad';
+      $('#service-chip').textContent = '读取失败';
     }
-  } catch (error) {
-    $('#service-state').textContent = '状态读取失败';
-    $('#analysis-summary').textContent = String(error);
-    $('#service-chip').className = 'status-chip bad';
-    $('#service-chip').textContent = '读取失败';
+
+    if (tRes.status === 'fulfilled') {
+      const hourly = tRes.value.hourly_connections || [];
+      const sum24 = hourly.reduce((acc, x) => acc + Number(x.count || 0), 0);
+      $('#trend-24h-total').textContent = `24h 共 ${sum24.toLocaleString('zh-CN')} 次`;
+      renderAreaChartSVG($('#dashboard-trend-chart'), hourly);
+    }
+
+    if (sRes.status === 'fulfilled') {
+      const host = sRes.value.host || {};
+      const cv = certView(host.tls_cert || {});
+      $('#metric-cert-days').textContent = cv.remaining;
+      const cChip = $('#metric-cert-chip');
+      cChip.className = `status-chip ${cv.cls}`;
+      cChip.textContent = cv.label;
+      $('#metric-disk-sub').textContent = `磁盘余 ${billingBytes(host.disk_free_bytes)} · 内存 ${host.mem_percent || 0}%`;
+    }
+
+    if (eRes.status === 'fulfilled') {
+      const obs = (eRes.value.outbounds || []).filter((o) => o.in_use !== false);
+      const on = obs.filter((o) => o.health?.status === 'ok').length;
+      const err = obs.filter((o) => o.health?.status === 'error').length;
+      $('#nav-egress-badge').textContent = obs.length ? `${on}/${obs.length}` : '0';
+      const chip = $('#metric-egress-chip');
+      if (err > 0) {
+        chip.className = 'status-chip bad';
+        chip.textContent = `${err} 个异常`;
+      } else if (on > 0) {
+        chip.className = 'status-chip good';
+        chip.textContent = `${on}/${obs.length} 在线`;
+      }
+    }
   } finally {
     if (btnEl) btnEl.disabled = false;
   }
@@ -1537,7 +1570,7 @@ async function loadSystemOverview() {
       ['磁盘使用 / 剩余', `${billingBytes(h.disk_used_bytes)} / 余 ${billingBytes(h.disk_free_bytes)} (${h.disk_percent || 0}%)`],
       ['宿主机运行时长', formatUptime(h.host_uptime_seconds)],
       ['Xray 服务启动时间', h.xray_started_at || '未知'],
-      ['HTTPS 证书剩余有效期', cert.days_left != null ? `${cert.days_left} 天 (${fmt(cert.not_after)})` : '未检测到证书'],
+      ['HTTPS 证书', (() => { const cv = certView(cert); return cert.not_after ? `${cv.label} · 剩余 ${cv.remaining}（有效期 ${cert.lifetime_days ?? '?'} 天，到期 ${fmt(cert.not_after)}）` : '未检测到证书'; })()],
     ]);
     const ar = data.archive || {};
     renderKV($('#sys-storage-kv'), [

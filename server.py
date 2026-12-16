@@ -532,6 +532,7 @@ class LogHandler(BaseHTTPRequestHandler):
                 "address": eg.get("address", ""),
                 "port": eg.get("port", 0),
                 "dedicated": bool(eg.get("dedicated")),
+                "in_use": True,
                 "credentials": [],
                 "health": health_map.get(tag) or None,
             })
@@ -544,11 +545,39 @@ class LogHandler(BaseHTTPRequestHandler):
                     "address": probe.get("address", ""),
                     "port": probe.get("port", 0),
                     "dedicated": tag != "socks-egress",
+                    # Outbounds no routing rule points at are leftovers: show them,
+                    # but never count them as incidents or alert on them.
+                    "in_use": bool(probe.get("referenced", False)),
                     "credentials": [],
                     "health": probe,
                 }
-        items = sorted(by_tag.values(), key=lambda x: (x["tag"] == "socks-egress", x["tag"]))
+        items = sorted(
+            by_tag.values(),
+            key=lambda x: (not x["in_use"], x["tag"] == "socks-egress", x["tag"]),
+        )
         return {"ok": True, "outbounds": items}
+
+    def _cached_backups(self, *, force: bool = False) -> list[dict]:
+        """Snapshot list changes only on config writes; avoid spawning the root helper per page view."""
+        lock = getattr(self.server, "backups_lock", None)
+        now = time.monotonic()
+        if lock is not None and not force:
+            with lock:
+                cached = getattr(self.server, "backups_cache", None)
+                if cached and cached[0] > now:
+                    return list(cached[1])
+        resp = request_credential_admin({"action": "list_backups"})
+        backups = list(resp.get("backups") or []) if resp.get("ok") else []
+        if lock is not None:
+            with lock:
+                self.server.backups_cache = (now + 120.0, backups)
+        return backups
+
+    def _invalidate_backups_cache(self) -> None:
+        lock = getattr(self.server, "backups_lock", None)
+        if lock is not None:
+            with lock:
+                self.server.backups_cache = None
 
     def _system_overview_payload(self, user: dict) -> dict:
         metrics = collect_system_metrics(
@@ -557,8 +586,7 @@ class LogHandler(BaseHTTPRequestHandler):
             self.server.management.path,
         )
         archive_stats = self.server.access_archive.stats()
-        backups_resp = request_credential_admin({"action": "list_backups"})
-        backups = list(backups_resp.get("backups") or []) if backups_resp.get("ok") else []
+        backups = self._cached_backups()
         return {
             "ok": True,
             "host": metrics,
@@ -725,10 +753,24 @@ class LogHandler(BaseHTTPRequestHandler):
         cache_key = (since_key, active, scope_key)
         now = time.monotonic()
 
+        # Cache reads never wait behind an unrelated slow analysis (e.g. a 24h scan):
+        # the global lock only guards the dict, and a per-key lock coalesces
+        # concurrent requests for the same window into a single journalctl run.
         with self.server.analysis_lock:
             cached = self.server.analysis_cache.get(cache_key)
             if not force and cached and cached["expires_at"] > now:
                 return cached["analysis"], True
+            key_locks = getattr(self.server, "analysis_key_locks", None)
+            if key_locks is None:
+                key_locks = self.server.analysis_key_locks = {}
+            key_lock = key_locks.setdefault(cache_key, threading.Lock())
+
+        with key_lock:
+            if not force:
+                with self.server.analysis_lock:
+                    cached = self.server.analysis_cache.get(cache_key)
+                    if cached and cached["expires_at"] > time.monotonic():
+                        return cached["analysis"], True
 
             journal = subprocess.Popen(
                 [
@@ -805,16 +847,17 @@ class LogHandler(BaseHTTPRequestHandler):
                 "lookup_limit": 32,
                 "note": "仅估算来源 IP 位置，不解析目标地址；位置不代表设备或人员的真实所在地。",
             }
-            self.server.analysis_cache[cache_key] = {
-                "expires_at": time.monotonic() + CACHE_SECONDS,
-                "analysis": analysis,
-            }
-            if len(self.server.analysis_cache) > MAX_ANALYSIS_CACHE_ENTRIES:
-                oldest_key = min(
-                    self.server.analysis_cache,
-                    key=lambda k: self.server.analysis_cache[k]["expires_at"],
-                )
-                self.server.analysis_cache.pop(oldest_key, None)
+            with self.server.analysis_lock:
+                self.server.analysis_cache[cache_key] = {
+                    "expires_at": time.monotonic() + CACHE_SECONDS,
+                    "analysis": analysis,
+                }
+                if len(self.server.analysis_cache) > MAX_ANALYSIS_CACHE_ENTRIES:
+                    oldest_key = min(
+                        self.server.analysis_cache,
+                        key=lambda k: self.server.analysis_cache[k]["expires_at"],
+                    )
+                    self.server.analysis_cache.pop(oldest_key, None)
             return analysis, False
 
     def _search_access_events(self, query: dict[str, list[str]]) -> dict:
@@ -865,11 +908,20 @@ class LogHandler(BaseHTTPRequestHandler):
         source_ip = self.client_address[0]
         now = time.monotonic()
         with self.server.login_lock:
+            # Bound memory against internet-wide password scanners.
+            if len(self.server.login_failures) > 2000:
+                self.server.login_failures = {
+                    ip: stamps for ip, stamps in self.server.login_failures.items()
+                    if stamps and now - stamps[-1] < 300
+                }
             attempts = [
                 stamp for stamp in self.server.login_failures.get(source_ip, [])
                 if now - stamp < 300
             ]
-            self.server.login_failures[source_ip] = attempts
+            if attempts:
+                self.server.login_failures[source_ip] = attempts
+            else:
+                self.server.login_failures.pop(source_ip, None)
             if len(attempts) >= 5:
                 self._audit(
                     "auth.login", outcome="failure", actor_username=username,
@@ -1068,6 +1120,7 @@ class LogHandler(BaseHTTPRequestHandler):
             self.server.registered_devices = load_device_registry(self.server.registry_path)
             refreshed = list(result.get("credentials") or [])
             self._set_credentials_cache(refreshed)
+            self._invalidate_backups_cache()
             with self.server.analysis_lock:
                 self.server.analysis_cache.clear()
             changed_id = str(result.get("changed_id") or credential_id)
@@ -1480,6 +1533,7 @@ class LogHandler(BaseHTTPRequestHandler):
                 self.server.registered_devices = load_device_registry(self.server.registry_path)
                 refreshed = list(res.get("credentials") or [])
                 self._set_credentials_cache(refreshed)
+                self._invalidate_backups_cache()
                 with self.server.analysis_lock:
                     self.server.analysis_cache.clear()
                 self._audit("system.backup_restore", target_type="backup", target_id=name, actor=user)
@@ -1541,39 +1595,67 @@ _SYS_CACHE: tuple[float, dict] | None = None
 
 
 def _inspect_tls_cert(cert_path: str) -> dict:
+    """Report certificate validity relative to its own lifetime.
+
+    Let's Encrypt short-lived IP certificates live ~6 days and renew at ~2/3 of
+    their lifetime, so absolute "days left" thresholds would raise false alarms.
+    """
+    empty = {
+        "valid": False, "subject": "", "not_before": "", "not_after": "",
+        "days_left": None, "hours_left": None, "lifetime_days": None,
+        "remaining_ratio": None, "state": "unknown",
+    }
     if not cert_path or not Path(cert_path).is_file():
-        return {"valid": False, "subject": "", "not_after": "", "days_left": None}
+        return empty
     try:
         out = subprocess.run(
-            ["/usr/bin/openssl", "x509", "-enddate", "-subject", "-noout", "-in", cert_path],
+            ["/usr/bin/openssl", "x509", "-startdate", "-enddate", "-subject", "-noout", "-in", cert_path],
             capture_output=True, text=True, timeout=3, check=False,
         )
         if out.returncode != 0:
-            return {"valid": False, "subject": "", "not_after": "", "days_left": None}
-        subject = ""
-        not_after_raw = ""
+            return empty
+        fields: dict[str, str] = {}
         for line in out.stdout.splitlines():
-            if line.startswith("subject="):
-                subject = line.split("=", 1)[1].strip()
-            elif line.startswith("notAfter="):
-                not_after_raw = line.split("=", 1)[1].strip()
-        days_left = None
-        not_after_iso = not_after_raw
-        if not_after_raw:
+            if "=" in line:
+                key, value = line.split("=", 1)
+                fields[key.strip()] = value.strip()
+
+        def parse(raw: str) -> datetime | None:
             try:
-                dt = datetime.strptime(not_after_raw, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
-                days_left = int((dt - datetime.now(timezone.utc)).total_seconds() // 86400)
-                not_after_iso = dt.isoformat(timespec="seconds")
-            except ValueError:
-                pass
-        return {
-            "valid": True,
-            "subject": subject[:120],
-            "not_after": not_after_iso,
-            "days_left": days_left,
-        }
+                return datetime.strptime(raw, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                return None
+
+        not_before = parse(fields.get("notBefore", ""))
+        not_after = parse(fields.get("notAfter", ""))
+        now = datetime.now(timezone.utc)
+        result = dict(empty)
+        result.update({"valid": True, "subject": fields.get("subject", "")[:120]})
+        if not_after:
+            seconds_left = (not_after - now).total_seconds()
+            result["not_after"] = not_after.isoformat(timespec="seconds")
+            result["days_left"] = int(seconds_left // 86400)
+            result["hours_left"] = round(seconds_left / 3600, 1)
+            state = "ok"
+            if not_before:
+                lifetime = max(1.0, (not_after - not_before).total_seconds())
+                ratio = max(0.0, seconds_left / lifetime)
+                result["not_before"] = not_before.isoformat(timespec="seconds")
+                result["lifetime_days"] = round(lifetime / 86400, 1)
+                result["remaining_ratio"] = round(ratio, 3)
+                # Renewal normally happens with ~1/3 lifetime left.
+                if ratio < 0.12 or seconds_left < 12 * 3600:
+                    state = "critical"
+                elif ratio < 0.25:
+                    state = "renew_due"
+            elif seconds_left < 7 * 86400:
+                state = "renew_due"
+            if seconds_left <= 0:
+                state = "expired"
+            result["state"] = state
+        return result
     except Exception:
-        return {"valid": False, "subject": "", "not_after": "", "days_left": None}
+        return empty
 
 
 def collect_system_metrics(cert_path: str, access_db: Path, mgmt_db: Path) -> dict:
@@ -1671,6 +1753,7 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
         last_probe = 0.0
         last_policy = 0.0
         last_retention = 0.0
+        last_cert = 0.0
         prev_probe_status: dict[str, str] = {}
 
         time.sleep(6.0)
@@ -1694,7 +1777,11 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
                         for p in probes:
                             tag = p["tag"]
                             st = p["status"]
-                            if st == "error" and prev_probe_status.get(tag) != "error":
+                            if (
+                                st == "error"
+                                and p.get("referenced", True)
+                                and prev_probe_status.get(tag) != "error"
+                            ):
                                 server.notifier.notify(
                                     f"egress:{tag}",
                                     f"出口代理异常：{tag}",
@@ -1705,13 +1792,29 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
                 except Exception:
                     pass
 
+            # 2b. TLS certificate watchdog (every 30 min). The certbot deploy hook
+            # restarts this console after renewal; alert only if renewal is late.
+            if now - last_cert >= 1800.0:
+                last_cert = now
+                try:
+                    cert = _inspect_tls_cert(getattr(server, "cert_path", ""))
+                    if cert.get("state") in ("critical", "expired"):
+                        server.notifier.notify(
+                            "tls:cert",
+                            "控制台 HTTPS 证书未按时续期",
+                            f"证书将于 {cert.get('not_after')} 到期（剩余 {cert.get('hours_left')} 小时），"
+                            "请检查 certbot-xray-renew.timer 与 80 端口挑战是否可用。",
+                        )
+                except Exception:
+                    pass
+
             # 3. Credential expiry & quota policy enforcement (every 60s; NO-OP unless a credential has a limit set)
             if now - last_policy >= 60.0:
                 last_policy = now
                 try:
                     with server.credentials_lock:
                         cached = server.credentials_cache
-                    if cached and cached.get("items"):
+                    if cached and cached.get("items") and cached.get("expires_at", 0) > time.monotonic():
                         creds = list(cached["items"])
                     else:
                         res = request_credential_admin({"action": "list"})
@@ -1720,43 +1823,64 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
                             with server.credentials_lock:
                                 server.credentials_cache = {"expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS, "items": creds}
 
-                    limited = [
-                        c for c in creds
-                        if c.get("enabled") and not c.get("protected") and (c.get("expires_at") or int(c.get("quota_bytes") or 0) > 0)
-                    ]
-                    if limited:
-                        now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                        traffic_map = server.management.list_credential_traffic()
-                        for c in limited:
-                            reason = ""
-                            exp = str(c.get("expires_at") or "")
-                            quota = int(c.get("quota_bytes") or 0)
-                            if exp and exp <= now_iso:
-                                reason = "expired"
-                            elif quota > 0:
-                                used = int((traffic_map.get(c["id"]) or {}).get("total_bytes") or 0)
-                                if used >= quota:
-                                    reason = "quota_exceeded"
-                            if reason:
-                                tr = request_credential_admin({
-                                    "action": "toggle", "id": c["id"], "enabled": False, "reason": reason,
-                                })
-                                if tr.get("ok"):
-                                    refreshed = list(tr.get("credentials") or [])
-                                    with server.credentials_lock:
-                                        server.credentials_cache = {"expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS, "items": refreshed}
-                                    server.management.audit(
-                                        actor=None, actor_username="policy-enforcer",
-                                        action="credential.auto_disable", target_type="credential",
-                                        target_id=c["id"], details={"reason": reason, "name": c.get("name", "")},
-                                    )
-                                    label = "已到期" if reason == "expired" else "已超出月流量配额"
-                                    server.notifier.notify(
-                                        f"policy:{c['id']}:{reason}",
-                                        f"凭据已自动停用：{c.get('name', c['id'])}",
-                                        f"凭据 {c['id']} 因「{label}」已自动暂停，可在控制台随时恢复。",
-                                        setting_flag="alert_on_policy",
-                                    )
+                    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    needs_traffic = any(
+                        int(c.get("quota_bytes") or 0) > 0 and not c.get("protected") for c in creds
+                    )
+                    traffic_map = server.management.list_credential_traffic() if needs_traffic else {}
+
+                    def _apply_toggle(cred: dict, enabled: bool, reason: str) -> None:
+                        tr = request_credential_admin({
+                            "action": "toggle", "id": cred["id"], "enabled": enabled, "reason": reason,
+                        })
+                        if not tr.get("ok"):
+                            return
+                        refreshed_items = list(tr.get("credentials") or [])
+                        with server.credentials_lock:
+                            server.credentials_cache = {
+                                "expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS,
+                                "items": refreshed_items,
+                            }
+                        server.management.audit(
+                            actor=None, actor_username="policy-enforcer",
+                            action="credential.auto_enable" if enabled else "credential.auto_disable",
+                            target_type="credential", target_id=cred["id"],
+                            details={"reason": reason, "name": cred.get("name", "")},
+                        )
+                        if enabled:
+                            title = f"凭据已自动恢复：{cred.get('name', cred['id'])}"
+                            body = f"凭据 {cred['id']} 已进入新的计费月，流量配额重置后自动恢复。"
+                        else:
+                            label = "已到期" if reason == "expired" else "已超出月流量配额"
+                            title = f"凭据已自动停用：{cred.get('name', cred['id'])}"
+                            body = f"凭据 {cred['id']} 因「{label}」已自动暂停，可在控制台随时恢复。"
+                        server.notifier.notify(
+                            f"policy:{cred['id']}:{'resume' if enabled else reason}",
+                            title, body, setting_flag="alert_on_policy",
+                        )
+
+                    for c in creds:
+                        if c.get("protected"):
+                            continue
+                        exp = str(c.get("expires_at") or "")
+                        quota = int(c.get("quota_bytes") or 0)
+                        used = int((traffic_map.get(c["id"]) or {}).get("total_bytes") or 0)
+                        expired = bool(exp and exp <= now_iso)
+                        if c.get("enabled"):
+                            if expired:
+                                _apply_toggle(c, False, "expired")
+                            elif quota > 0 and used >= quota:
+                                _apply_toggle(c, False, "quota_exceeded")
+                        elif (
+                            c.get("paused")
+                            and c.get("auto_disabled_reason") == "quota_exceeded"
+                            and not expired
+                            and (quota <= 0 or used < quota)
+                        ):
+                            # "月流量上限" resets monthly: lift the automatic pause once
+                            # the new month's usage is back under quota. Manual pauses
+                            # are never auto-resumed.
+                            _apply_toggle(c, True, "monthly_quota_reset")
                 except Exception:
                     pass
 
@@ -1818,6 +1942,9 @@ def main() -> None:
     server.service_status_cache = None
     server.egress_health_lock = threading.Lock()
     server.egress_health_map = {}
+    server.backups_lock = threading.Lock()
+    server.backups_cache = None
+    server.analysis_key_locks = {}
     server.qr_cache = QRCache(max_entries=128)
     server.notifier = AlertNotifier(management.get_settings)
     server.registry_path = os.environ.get(

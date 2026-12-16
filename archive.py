@@ -728,8 +728,16 @@ class JournalCollector:
         return True
 
     def _run(self) -> None:
+        """Follow the journal from the saved cursor.
+
+        `journalctl --follow --after-cursor` already replays everything after the
+        cursor, so transient failures resume cheaply. A full-history backfill is
+        only used when no cursor exists or the cursor keeps failing (e.g. the
+        journal was vacuumed past it).
+        """
         self._set_state(running=True, syncing=True)
         force_backfill = not bool(self.archive.journal_cursor())
+        consecutive_failures = 0
         while not self._stop.is_set():
             try:
                 if force_backfill:
@@ -737,9 +745,15 @@ class JournalCollector:
                     self._consume_backfill()
                     force_backfill = False
                 self._set_state(syncing=False)
+                started = time.monotonic()
                 self._consume_follow(self.archive.journal_cursor())
+                if time.monotonic() - started > 60:
+                    consecutive_failures = 0
             except Exception as exc:
+                consecutive_failures += 1
                 self._set_state(last_error=str(exc)[:300], syncing=True)
-                force_backfill = True
-                self._stop.wait(3)
+                if consecutive_failures >= 3 or not self.archive.journal_cursor():
+                    force_backfill = True
+                    consecutive_failures = 0
+                self._stop.wait(min(30, 3 * consecutive_failures + 3))
         self._set_state(running=False, syncing=False)
