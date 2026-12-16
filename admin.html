@@ -176,7 +176,7 @@
         </div>
       </header>
 
-      <aside class="notice"><svg class="icon"><use href="#i-info"/></svg><span>新增支持选填出口代理（<code class="mono">IP:端口:用户名:密码</code>）、备注、到期时间与月流量上限；支持暂停保号、轮换 UUID 及导出 VLESS / Clash / sing-box 配置。</span></aside>
+      <aside class="notice"><svg class="icon"><use href="#i-info"/></svg><span>新增支持选填出口代理（<code class="mono">IP:端口:用户名:密码</code>）、备注与到期时间；支持暂停保号、轮换 UUID 及导出 VLESS / Clash / sing-box 配置。</span></aside>
 
       <div class="toolbar-bar">
         <div class="search-input-wrap">
@@ -496,10 +496,7 @@
     <label>备注（可选）
       <input id="new-credential-note" maxlength="120" placeholder="例如：使用人、设备型号或用途">
     </label>
-    <div class="form-row-2">
-      <label>到期时间（可选，到期自动暂停）<input id="new-credential-expires" type="datetime-local"></label>
-      <label>月流量上限 GiB（0=不限制）<input id="new-credential-quota" type="number" min="0" step="1" value="0"></label>
-    </div>
+    <label>到期时间（可选，到期自动暂停）<input id="new-credential-expires" type="datetime-local"></label>
     <p id="credential-form-error" class="feedback" style="color:var(--red)" role="alert"></p>
     <div class="dialog-actions">
       <button class="button" data-close="credential-dialog" type="button">取消</button>
@@ -512,13 +509,10 @@
   <form id="meta-form" class="dialog-body form" method="dialog">
     <p class="eyebrow">MANAGE CREDENTIAL</p>
     <h2 id="meta-dialog-title">管理凭据与策略</h2>
-    <p class="muted">修改名称、备注与限制策略不会重启 Xray；到期或超额由后台自动暂停。</p>
+    <p class="muted">修改名称、备注与到期时间不会重启 Xray；到期后由后台自动暂停。</p>
     <label>设备名称<input id="meta-name" maxlength="40" required></label>
     <label>备注<input id="meta-note" maxlength="120" placeholder="可留空"></label>
-    <div class="form-row-2">
-      <label>到期时间（留空=永不过期）<input id="meta-expires" type="datetime-local"></label>
-      <label>月流量上限 GiB（0=不限制）<input id="meta-quota" type="number" min="0" step="1" value="0"></label>
-    </div>
+    <label>到期时间（留空=永不过期）<input id="meta-expires" type="datetime-local"></label>
     <div class="dialog-actions" style="justify-content:space-between">
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button id="meta-rotate-btn" class="button sm" type="button">轮换 UUID</button>
@@ -1046,18 +1040,15 @@ function renderCredentials() {
     const badge = renderLatencyBadge(eg.health);
     if (badge) egressWrap.append(badge);
 
-    // 3. Policy (expiry / quota)
+    // 3. Policy (expiry)
     const polTd = document.createElement('td');
-    const polParts = [];
-    if (item.expires_at) polParts.push(`到期 ${fmt(item.expires_at)}`);
-    if (item.quota_bytes > 0) polParts.push(`上限 ${billingBytes(item.quota_bytes)}/月`);
-    polTd.append(text('span', polParts.length ? polParts.join(' · ') : '无限制', polParts.length ? 'small-text mono' : 'muted small-text'));
+    polTd.append(text('span', item.expires_at ? `到期 ${fmt(item.expires_at)}` : '永久有效', item.expires_at ? 'small-text mono' : 'muted small-text'));
 
     // 4. Status
     let statusLabel = '可用';
     let statusCls = 'good';
     if (item.paused) {
-      statusLabel = item.auto_disabled_reason === 'expired' ? '到期停用' : item.auto_disabled_reason === 'quota_exceeded' ? '超额停用' : '已暂停';
+      statusLabel = item.auto_disabled_reason === 'expired' ? '到期停用' : '已暂停';
       statusCls = 'warn';
     } else if (!item.configured) {
       statusLabel = '配置缺失';
@@ -1165,7 +1156,6 @@ function openMetaDialog(item) {
   $('#meta-name').value = item.name || '';
   $('#meta-note').value = item.note || '';
   $('#meta-expires').value = toLocalInputValue(item.expires_at);
-  $('#meta-quota').value = item.quota_bytes ? String(Math.round(item.quota_bytes / (1024 ** 3))) : '0';
   $('#meta-rotate-btn').hidden = Boolean(item.protected);
   $('#meta-delete-btn').hidden = Boolean(item.protected);
   $('#meta-dialog').showModal();
@@ -1643,7 +1633,6 @@ $('#refresh-credentials').addEventListener('click', async () => { await loadCore
 
 function openAddCredentialModal() {
   $('#credential-form').reset();
-  $('#new-credential-quota').value = '0';
   $('#credential-form-error').textContent = '';
   $('#credential-dialog').showModal();
   $('#new-credential-name').focus();
@@ -1659,14 +1648,12 @@ $('#credential-form').addEventListener('submit', async (event) => {
   try {
     const egressVal = $('#new-credential-egress').value.trim();
     const expVal = $('#new-credential-expires').value;
-    const quotaGiB = Math.max(0, Number($('#new-credential-quota').value || 0));
     const data = await mutateCredential({
       action: 'add',
       name: $('#new-credential-name').value,
       egress_proxy: egressVal,
       note: $('#new-credential-note').value,
       expires_at: expVal ? new Date(expVal).toISOString() : '',
-      quota_bytes: Math.round(quotaGiB * 1024 * 1024 * 1024),
     });
     $('#credential-dialog').close();
     feedback(egressVal ? '凭据已创建并绑定独立出口，二维码已生成' : '凭据已创建（默认出口），二维码已生成');
@@ -1687,13 +1674,11 @@ $('#meta-form').addEventListener('submit', async (e) => {
       await mutateCredential({action: 'rename', id: pendingMetaItem.id, name: newName});
     }
     const expVal = $('#meta-expires').value;
-    const quotaGiB = Math.max(0, Number($('#meta-quota').value || 0));
     await mutateCredential({
       action: 'update_meta',
       id: pendingMetaItem.id,
       note: $('#meta-note').value,
       expires_at: expVal ? new Date(expVal).toISOString() : '',
-      quota_bytes: Math.round(quotaGiB * 1024 * 1024 * 1024),
     });
     $('#meta-dialog').close();
     feedback('凭据信息与策略已保存（未重启 Xray）');

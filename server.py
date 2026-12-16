@@ -1065,8 +1065,6 @@ class LogHandler(BaseHTTPRequestHandler):
                         root_payload["note"] = payload.get("note")
                     if "expires_at" in payload:
                         root_payload["expires_at"] = payload.get("expires_at")
-                    if "quota_bytes" in payload:
-                        root_payload["quota_bytes"] = payload.get("quota_bytes")
                 elif str(payload.get("egress_proxy") or "").strip():
                     raise PermissionError("只有管理员可以指定出口代理")
             else:
@@ -1089,7 +1087,7 @@ class LogHandler(BaseHTTPRequestHandler):
                 elif action == "update_meta":
                     if actor["role"] != "admin":
                         raise PermissionError("只有管理员可以修改凭据策略")
-                    for key in ("note", "expires_at", "quota_bytes"):
+                    for key in ("note", "expires_at"):
                         if key in payload:
                             root_payload[key] = payload.get(key)
                 elif action == "set_egress":
@@ -1808,7 +1806,7 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
                 except Exception:
                     pass
 
-            # 3. Credential expiry & quota policy enforcement (every 60s; NO-OP unless a credential has a limit set)
+            # 3. Credential expiry enforcement (every 60s; no-op unless a credential has an expiry set)
             if now - last_policy >= 60.0:
                 last_policy = now
                 try:
@@ -1824,63 +1822,31 @@ def _start_background_monitor(server: SecureThreadingHTTPServer) -> None:
                                 server.credentials_cache = {"expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS, "items": creds}
 
                     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                    needs_traffic = any(
-                        int(c.get("quota_bytes") or 0) > 0 and not c.get("protected") for c in creds
-                    )
-                    traffic_map = server.management.list_credential_traffic() if needs_traffic else {}
-
-                    def _apply_toggle(cred: dict, enabled: bool, reason: str) -> None:
+                    for c in creds:
+                        exp = str(c.get("expires_at") or "")
+                        if c.get("protected") or not c.get("enabled") or not exp or exp > now_iso:
+                            continue
                         tr = request_credential_admin({
-                            "action": "toggle", "id": cred["id"], "enabled": enabled, "reason": reason,
+                            "action": "toggle", "id": c["id"], "enabled": False, "reason": "expired",
                         })
                         if not tr.get("ok"):
-                            return
-                        refreshed_items = list(tr.get("credentials") or [])
+                            continue
                         with server.credentials_lock:
                             server.credentials_cache = {
                                 "expires_at": time.monotonic() + CREDENTIAL_CACHE_SECONDS,
-                                "items": refreshed_items,
+                                "items": list(tr.get("credentials") or []),
                             }
                         server.management.audit(
                             actor=None, actor_username="policy-enforcer",
-                            action="credential.auto_enable" if enabled else "credential.auto_disable",
-                            target_type="credential", target_id=cred["id"],
-                            details={"reason": reason, "name": cred.get("name", "")},
+                            action="credential.auto_disable", target_type="credential",
+                            target_id=c["id"], details={"reason": "expired", "name": c.get("name", "")},
                         )
-                        if enabled:
-                            title = f"凭据已自动恢复：{cred.get('name', cred['id'])}"
-                            body = f"凭据 {cred['id']} 已进入新的计费月，流量配额重置后自动恢复。"
-                        else:
-                            label = "已到期" if reason == "expired" else "已超出月流量配额"
-                            title = f"凭据已自动停用：{cred.get('name', cred['id'])}"
-                            body = f"凭据 {cred['id']} 因「{label}」已自动暂停，可在控制台随时恢复。"
                         server.notifier.notify(
-                            f"policy:{cred['id']}:{'resume' if enabled else reason}",
-                            title, body, setting_flag="alert_on_policy",
+                            f"policy:{c['id']}:expired",
+                            f"凭据已到期自动停用：{c.get('name', c['id'])}",
+                            f"凭据 {c['id']} 已到期并自动暂停，可在控制台延长到期时间后恢复。",
+                            setting_flag="alert_on_policy",
                         )
-
-                    for c in creds:
-                        if c.get("protected"):
-                            continue
-                        exp = str(c.get("expires_at") or "")
-                        quota = int(c.get("quota_bytes") or 0)
-                        used = int((traffic_map.get(c["id"]) or {}).get("total_bytes") or 0)
-                        expired = bool(exp and exp <= now_iso)
-                        if c.get("enabled"):
-                            if expired:
-                                _apply_toggle(c, False, "expired")
-                            elif quota > 0 and used >= quota:
-                                _apply_toggle(c, False, "quota_exceeded")
-                        elif (
-                            c.get("paused")
-                            and c.get("auto_disabled_reason") == "quota_exceeded"
-                            and not expired
-                            and (quota <= 0 or used < quota)
-                        ):
-                            # "月流量上限" resets monthly: lift the automatic pause once
-                            # the new month's usage is back under quota. Manual pauses
-                            # are never auto-resumed.
-                            _apply_toggle(c, True, "monthly_quota_reset")
                 except Exception:
                     pass
 
