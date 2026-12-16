@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>用户工作台 · Xray Console</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('xray-theme')||'dark'}catch{}</script>
+</head>
+<body>
+<a class="skip-link" href="#main-content">跳转到主要内容</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-brand" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke-width="2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M18 5l2 2M15 8l2 2"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="m7 15 3-4 3 2 5-7"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6.5 6.5 0 1 0 9 9 8.5 8.5 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5M15 12H3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 11M5.5 15A7 7 0 0 0 18 17.5l2-4.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+</svg>
+
+<div class="app-shell">
+  <aside class="sidebar" aria-label="用户端导航">
+    <div class="brand">
+      <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg></span>
+      <div><h1 class="brand-title">Xray Console</h1><p class="brand-caption">User Workspace</p></div>
+    </div>
+
+    <p class="nav-section-label">我的空间</p>
+    <nav class="sidebar-nav" aria-label="工作区">
+      <a class="nav-button active" data-route="overview" href="#overview"><svg class="icon"><use href="#i-grid"/></svg><span>总览</span></a>
+      <a class="nav-button" data-route="credentials" href="#credentials"><svg class="icon"><use href="#i-key"/></svg><span>我的凭据</span><span id="nav-cred-count" class="nav-badge">0</span></a>
+      <a class="nav-button" data-route="activity" href="#activity"><svg class="icon"><use href="#i-log"/></svg><span>访问记录</span></a>
+      <a class="nav-button" data-route="billing" href="#billing"><svg class="icon"><use href="#i-chart"/></svg><span>用量与账单</span></a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="account-block">
+        <span class="account-avatar" id="user-avatar">U</span>
+        <div class="account-copy"><span class="account-name" id="account-name">正在验证</span><span class="account-role">普通用户 · 私有视图</span></div>
+      </div>
+      <button class="nav-button" data-theme-toggle type="button"><svg class="icon"><use href="#i-moon"/></svg><span>切换明暗主题</span></button>
+      <button class="nav-button" id="logout" type="button"><svg class="icon"><use href="#i-logout"/></svg><span>安全退出</span></button>
+    </div>
+  </aside>
+
+  <header class="mobile-header">
+    <div class="mobile-header-top">
+      <div class="brand"><span class="brand-mark" style="width:34px;height:34px;border-radius:10px"><svg class="icon"><use href="#i-brand"/></svg></span><h1 class="brand-title">Xray Console</h1></div>
+      <div class="page-actions">
+        <button class="button icon-button" data-theme-toggle type="button" aria-label="切换主题"><svg class="icon"><use href="#i-moon"/></svg></button>
+        <button class="button icon-button" id="logout-mobile" type="button" aria-label="安全退出"><svg class="icon"><use href="#i-logout"/></svg></button>
+      </div>
+    </div>
+    <nav class="mobile-nav" aria-label="移动端导航">
+      <a class="nav-button active" data-route="overview" href="#overview">总览</a>
+      <a class="nav-button" data-route="credentials" href="#credentials">凭据</a>
+      <a class="nav-button" data-route="activity" href="#activity">访问记录</a>
+      <a class="nav-button" data-route="billing" href="#billing">账单</a>
+    </nav>
+  </header>
+
+  <main class="main-area" id="main-content" tabindex="-1"><div class="content">
+    <!-- OVERVIEW -->
+    <section data-page="overview">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">PRIVATE WORKSPACE</p>
+          <h2 class="page-title">你好，<span id="greeting-name">用户</span></h2>
+          <p class="page-subtitle">独立连接工作台，仅展示与你账号关联的凭据、二维码和访问数据。</p>
+        </div>
+        <div class="page-actions">
+          <span id="service-signal" class="status-chip warn">读取状态中</span>
+          <button id="refresh-button" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+        </div>
+      </header>
+
+      <section class="metric-grid five" aria-label="账户摘要">
+        <article class="card metric-card"><span class="metric-label">我的凭据</span><strong class="metric-value" id="metric-credentials">—</strong><span class="metric-sub">已关联设备</span></article>
+        <article class="card metric-card"><span class="metric-label">本期连接</span><strong class="metric-value" id="metric-connections">—</strong><span class="metric-sub">访问档案统计</span></article>
+        <article class="card metric-card"><span class="metric-label">来源 IP</span><strong class="metric-value" id="metric-ips">—</strong><span class="metric-sub">近 1 小时范围</span></article>
+        <article class="card metric-card"><span class="metric-label">已计量流量</span><strong class="metric-value" id="metric-traffic">—</strong><span class="metric-sub">真实字节计量</span></article>
+        <article class="card metric-card"><span class="metric-label">本期应付</span><strong class="metric-value" id="metric-bill">—</strong><span class="metric-sub">当前套餐账单</span></article>
+      </section>
+
+      <section class="overview-grid">
+        <article class="card section-card">
+          <div class="section-head"><div><h2>最近访问</h2><p>只显示你的连接记录</p></div><a class="button ghost sm" href="#activity">查看全部</a></div>
+          <div id="recent-activity" class="ops-history-list"><p class="empty-box">正在读取访问档案…</p></div>
+        </article>
+        <article class="card section-card">
+          <div class="section-head"><div><h2>我的凭据</h2><p>一键扫码或复制链接</p></div><a class="button ghost sm" href="#credentials">管理凭据</a></div>
+          <div id="overview-credentials" class="route-bars"><p class="empty-box">正在读取凭据…</p></div>
+        </article>
+      </section>
+    </section>
+
+    <!-- CREDENTIALS -->
+    <section data-page="credentials" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">CREDENTIAL VAULT</p>
+          <h2 class="page-title">我的凭据</h2>
+          <p class="page-subtitle">每台设备使用独立凭据，系统自动为每个凭据生成扫码二维码。</p>
+        </div>
+        <button class="button primary" id="add-credential" type="button"><svg class="icon"><use href="#i-plus"/></svg>新增凭据</button>
+      </header>
+      <p id="credential-feedback" class="feedback" role="status" aria-live="polite"></p>
+      <div id="credentials-list" class="cred-card-grid"><p class="empty-box" style="grid-column:1/-1">正在读取服务器凭据…</p></div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section data-page="activity" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">ACCESS ARCHIVE</p>
+          <h2 class="page-title">访问记录</h2>
+          <p class="page-subtitle">按设备、来源 IP 和目标地址筛选你的访问记录。</p>
+        </div>
+        <button class="button" id="activity-refresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+      </header>
+      <form class="card ops-history-filters" id="activity-form" style="grid-template-columns:1.2fr 1fr 1.2fr auto">
+        <label>凭据<select id="activity-device"><option value="">请选择凭据</option></select></label>
+        <label>来源 IP<input id="activity-source" placeholder="例如 198.51.100.24"></label>
+        <label>目标地址<input id="activity-target" placeholder="例如 google.com"></label>
+        <div class="ops-filter-actions"><button class="button" id="activity-reset" type="button">清空</button><button class="button primary" type="submit">搜索</button></div>
+      </form>
+      <section class="card section-card">
+        <div class="section-head"><div><h2>访问事件</h2><p id="activity-feedback" class="muted">等待搜索</p></div></div>
+        <div id="activity-list" class="ops-history-list"><p class="empty-box">提交筛选条件后读取记录。</p></div>
+        <div class="ops-pagination"><button class="button sm" id="activity-prev" type="button" disabled>上一页</button><span id="activity-page">第 1 页</span><button class="button sm" id="activity-next" type="button" disabled>下一页</button></div>
+      </section>
+    </section>
+
+    <!-- BILLING -->
+    <section data-page="billing" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">USAGE & BILLING</p>
+          <h2 class="page-title">用量与账单</h2>
+          <p class="page-subtitle">查看当前周期的连接次数、已计量流量与套餐明细。</p>
+        </div>
+        <button class="button" id="billing-refresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新用量</button>
+      </header>
+      <div class="metric-grid">
+        <article class="card metric-card"><span class="metric-label">当前套餐</span><strong class="metric-value" id="billing-plan">读取中</strong></article>
+        <article class="card metric-card"><span class="metric-label">本周期连接</span><strong class="metric-value" id="billing-connections">—</strong></article>
+        <article class="card metric-card"><span class="metric-label">已计量流量</span><strong class="metric-value" id="billing-bytes">—</strong></article>
+        <article class="card metric-card"><span class="metric-label">本期应付</span><strong class="metric-value" id="billing-total">—</strong></article>
+      </div>
+      <section class="card section-card">
+        <div class="section-head"><div><h2>周期明细</h2><p id="billing-feedback" class="muted">正在读取账单</p></div></div>
+        <div class="cred-meta-grid">
+          <div class="cred-meta-box"><span>计费周期</span><strong id="billing-period">—</strong></div>
+          <div class="cred-meta-box"><span>套餐包含流量</span><strong id="billing-included">—</strong></div>
+          <div class="cred-meta-box"><span>上行 / 下行</span><strong id="billing-direction">—</strong></div>
+          <div class="cred-meta-box"><span>超额流量</span><strong id="billing-overage">—</strong></div>
+        </div>
+        <div class="meter" aria-label="套餐流量进度"><span id="billing-progress" style="width:0%"></span></div>
+        <p class="muted small-text" id="billing-meter-note" style="margin-top:10px">暂时没有已计量字节流量。</p>
+      </section>
+    </section>
+  </div></main>
+</div>
+
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+<dialog id="credential-dialog"><form class="dialog-body form" id="credential-form" method="dialog"><p class="eyebrow">CREDENTIAL</p><h2 id="credential-dialog-title">新增凭据</h2><p id="credential-dialog-note" class="muted">创建后将自动生成并展示扫码二维码与 VLESS 链接。</p><label for="credential-name">显示名称<input id="credential-name" maxlength="40" autocomplete="off" required placeholder="例如：个人手机"></label><p id="credential-error" class="feedback" style="color:var(--red)" role="alert"></p><div class="dialog-actions"><button class="button" id="credential-cancel" type="button">取消</button><button class="button primary" id="credential-save" type="submit">创建凭据</button></div></form></dialog>
+
+<dialog id="qr-dialog">
+  <div class="dialog-body qr-dialog-body">
+    <p class="eyebrow">AUTO-GENERATED QR</p>
+    <h2 id="qr-title">凭据二维码</h2>
+    <p id="qr-subtitle" class="muted">使用客户端扫码即可直接导入 VLESS 凭据。</p>
+    <figure class="credential-qr-figure">
+      <div class="qr-frame"><img id="credential-qr-image" alt="VLESS 凭据二维码"></div>
+      <figcaption>二维码仅包含当前凭据的导入信息，请勿公开分享。</figcaption>
+    </figure>
+    <div class="qr-uri-box">
+      <input id="qr-uri-value" readonly aria-label="VLESS 完整导入链接" placeholder="正在读取完整链接…">
+      <button id="qr-copy-uri" class="button primary sm" type="button"><svg class="icon"><use href="#i-copy"/></svg>复制链接</button>
+    </div>
+    <div class="qr-download-bar">
+      <div class="qr-download-group">
+        <a id="download-qr" class="button sm" download><svg class="icon"><use href="#i-download"/></svg>下载 PNG</a>
+        <a id="download-qr-svg" class="button sm" download><svg class="icon"><use href="#i-download"/></svg>下载 SVG</a>
+      </div>
+      <button class="button sm" id="qr-close" type="button">关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = {user: null, csrf: '', credentials: [], devices: [], editingId: '', cursor: 0, nextCursor: 0, pageStack: [], billing: null, activityLoaded: false};
+
+function formatTime(value) { if (!value) return '无'; const d = new Date(value); return Number.isNaN(d.valueOf()) ? String(value) : d.toLocaleString('zh-CN', {hour12: false}); }
+function formatBytes(value) { const b = Math.max(0, Number(value) || 0); if (!b) return '0 B'; const u = ['B','KiB','MiB','GiB','TiB']; const p = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024))); return `${(b / (1024 ** p)).toFixed(p ? 2 : 0)} ${u[p]}`; }
+function formatMoney(cents, currency = 'CNY') { return new Intl.NumberFormat('zh-CN', {style: 'currency', currency}).format((Number(cents) || 0) / 100); }
+function setText(selector, value) { const el = $(selector); if (el) el.textContent = String(value ?? ''); }
+function toast(message, kind = 'info') {
+  const stack = $('#toast-stack');
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.textContent = message;
+  stack.append(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .22s ease'; setTimeout(() => el.remove(), 240); }, 3200);
+}
+function routeName() { const v = location.hash.slice(1); return ['overview', 'credentials', 'activity', 'billing'].includes(v) ? v : 'overview'; }
+
+async function loadIdentity() {
+  const r = await fetch('/api/auth/me', {cache: 'no-store'});
+  const data = await r.json();
+  if (!r.ok || !data.ok || !data.user) { location.replace('/login'); throw new Error('登录已失效'); }
+  if (data.user.role === 'admin') { location.replace('/admin'); throw new Error('管理员跳转'); }
+  state.user = data.user; state.csrf = data.csrf_token || '';
+  const name = data.user.display_name || data.user.username;
+  setText('#account-name', name); setText('#greeting-name', name); setText('#user-avatar', name.slice(0, 1).toUpperCase());
+}
+
+function updateRoute() {
+  const route = routeName();
+  document.querySelectorAll('[data-page]').forEach((p) => { p.hidden = p.dataset.page !== route; });
+  document.querySelectorAll('[data-route]').forEach((link) => { link.classList.toggle('active', link.dataset.route === route); });
+  document.title = `${({overview: '总览', credentials: '我的凭据', activity: '访问记录', billing: '用量与账单'})[route]} · Xray Console`;
+  if (route === 'credentials') renderCredentials();
+  if (route === 'activity' && !state.activityLoaded) loadActivity(true);
+  if (route === 'billing') loadBilling();
+}
+
+function credentialDevice(item) { return state.devices.find((d) => d.id === item.id) || {}; }
+
+function renderMetrics(analysis, billing) {
+  const m = analysis?.metrics || {}; const usage = billing?.usage || {}; const inv = billing?.invoice || {};
+  setText('#metric-credentials', state.credentials.length);
+  setText('#nav-cred-count', state.credentials.length);
+  setText('#metric-connections', Number(usage.connections ?? m.accepted ?? 0).toLocaleString('zh-CN'));
+  setText('#metric-ips', Number(m.unique_clients || 0).toLocaleString('zh-CN'));
+  setText('#metric-traffic', formatBytes(usage.total_bytes));
+  setText('#metric-bill', formatMoney(inv.total_amount_cents, inv.currency || 'CNY'));
+}
+
+function updateService(active, error = '') {
+  const s = $('#service-signal');
+  s.className = `status-chip ${error || !active ? 'bad' : 'good pulse'}`;
+  s.textContent = error ? '状态读取失败' : active ? 'Xray 服务在线' : 'Xray 服务离线';
+}
+
+async function openQrModal(item) {
+  const id = encodeURIComponent(item.id);
+  const ts = Date.now();
+  setText('#qr-title', `${item.name || item.id} · 二维码`);
+  setText('#qr-subtitle', item.id);
+  const img = $('#credential-qr-image');
+  img.src = `/api/credentials/qr?id=${id}&format=svg&t=${ts}`;
+  $('#download-qr').href = `/api/credentials/qr?id=${id}&format=png&download=1`;
+  $('#download-qr-svg').href = `/api/credentials/qr?id=${id}&format=svg&download=1`;
+  const input = $('#qr-uri-value');
+  input.value = ''; input.placeholder = '正在读取完整链接…';
+  $('#qr-dialog').showModal();
+  try {
+    const r = await fetch(`/api/credentials/reveal?id=${id}`, {cache: 'no-store'});
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    input.value = d.uri || '';
+  } catch (err) { input.placeholder = `读取失败：${err.message || err}`; }
+}
+
+function renderMiniCredentials() {
+  const root = $('#overview-credentials');
+  const frag = document.createDocumentFragment();
+  if (!state.credentials.length) {
+    const p = document.createElement('p'); p.className = 'empty-box'; p.textContent = '还没有关联凭据。'; frag.append(p);
+    root.replaceChildren(frag); return;
+  }
+  state.credentials.slice(0, 5).forEach((item) => {
+    const row = document.createElement('div'); row.className = 'quick-cred-item';
+    const info = document.createElement('div'); info.className = 'quick-cred-info';
+    const name = document.createElement('strong'); name.textContent = item.name || item.id;
+    const sub = document.createElement('span'); sub.textContent = `${credentialDevice(item).count || 0} 次连接 · ${item.id}`;
+    info.append(name, sub);
+    const qrBtn = document.createElement('button'); qrBtn.type = 'button'; qrBtn.className = 'button primary sm'; qrBtn.textContent = '二维码';
+    qrBtn.disabled = !item.can_show_qr;
+    qrBtn.addEventListener('click', () => openQrModal(item));
+    row.append(info, qrBtn);
+    frag.append(row);
+  });
+  root.replaceChildren(frag);
+}
+
+function renderRecent(events) {
+  const root = $('#recent-activity');
+  const frag = document.createDocumentFragment();
+  if (!events.length) {
+    const p = document.createElement('p'); p.className = 'empty-box'; p.textContent = '当前还没有访问记录。'; frag.append(p);
+    root.replaceChildren(frag); return;
+  }
+  events.slice(0, 5).forEach((ev) => {
+    const row = document.createElement('article'); row.className = 'ops-history-event';
+    row.style.gridTemplateColumns = '1.3fr 1fr .9fr';
+    const c1 = document.createElement('div');
+    c1.innerHTML = `<span class="ops-history-label">目标地址</span><strong class="ops-history-value mono"></strong>`;
+    c1.querySelector('strong').textContent = `${ev.target || '未知'}:${ev.target_port || ''}`;
+    const c2 = document.createElement('div');
+    c2.innerHTML = `<span class="ops-history-label">凭据 / 来源</span><strong class="ops-history-value"></strong>`;
+    c2.querySelector('strong').textContent = `${ev.device_name || ev.device_id} · ${ev.source_ip || ''}`;
+    const c3 = document.createElement('div');
+    c3.innerHTML = `<span class="ops-history-label">时间</span><strong class="ops-history-value mono"></strong>`;
+    c3.querySelector('strong').textContent = formatTime(ev.timestamp);
+    row.append(c1, c2, c3);
+    frag.append(row);
+  });
+  root.replaceChildren(frag);
+}
+
+async function fetchAccess(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => { if (v !== '' && v !== null && v !== undefined && v !== 0) params.set(k, String(v)); });
+  const r = await fetch(`/api/access-events?${params}`, {cache: 'no-store'});
+  const d = await r.json();
+  if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+
+async function loadOverview() {
+  try {
+    const eventResults = await Promise.all(state.credentials.map((item) => fetchAccess({device: item.id, limit: 5})));
+    const events = eventResults.flatMap((r) => r.events || []).sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 5);
+    const [aRes, bRes] = await Promise.all([fetch('/api/analysis?since=1h', {cache: 'no-store'}), fetch('/api/billing/summary', {cache: 'no-store'})]);
+    const aData = await aRes.json(); const billing = await bRes.json();
+    if (!aRes.ok || !aData.analysis) throw new Error(aData.error || `HTTP ${aRes.status}`);
+    if (!bRes.ok || !billing.ok) throw new Error(billing.error || `HTTP ${bRes.status}`);
+    state.devices = aData.analysis.devices || []; state.billing = billing;
+    updateService(Boolean(aData.active));
+    renderMetrics(aData.analysis, billing);
+    renderRecent(events);
+    renderMiniCredentials();
+  } catch (err) {
+    updateService(false, String(err));
+    renderMetrics({}, state.billing || {});
+  }
+}
+
+function renderCredentials() {
+  const root = $('#credentials-list');
+  const frag = document.createDocumentFragment();
+  setText('#nav-cred-count', state.credentials.length);
+  if (!state.credentials.length) {
+    const p = document.createElement('p'); p.className = 'empty-box'; p.style.gridColumn = '1/-1'; p.textContent = '还没有凭据，点击右上角新增。';
+    frag.append(p); root.replaceChildren(frag); return;
+  }
+  state.credentials.forEach((item) => {
+    const dev = credentialDevice(item);
+    const card = document.createElement('article'); card.className = 'card cred-card';
+    const head = document.createElement('div'); head.className = 'cred-card-head';
+    const idWrap = document.createElement('div'); idWrap.className = 'cred-card-id-wrap';
+    const av = document.createElement('span'); av.className = 'identity-avatar'; av.textContent = (item.name || item.id).slice(0, 1);
+    const titles = document.createElement('div'); titles.style.minWidth = '0';
+    const h3 = document.createElement('h3'); h3.className = 'cred-card-title'; h3.textContent = item.name || item.id;
+    const sub = document.createElement('div'); sub.className = 'cred-card-sub'; sub.textContent = item.id;
+    titles.append(h3, sub); idWrap.append(av, titles);
+    const chip = document.createElement('span'); chip.className = `status-chip ${item.configured ? 'good' : 'warn'}`; chip.textContent = item.configured ? '已启用' : '待配置';
+    head.append(idWrap, chip);
+
+    const meta = document.createElement('div'); meta.className = 'cred-meta-grid';
+    [['连接次数', `${dev.count || 0} 次`], ['最近活动', formatTime(dev.last_seen)]].forEach(([l, v]) => {
+      const box = document.createElement('div'); box.className = 'cred-meta-box';
+      const sp = document.createElement('span'); sp.textContent = l;
+      const st = document.createElement('strong'); st.textContent = v;
+      box.append(sp, st); meta.append(box);
+    });
+
+    const acts = document.createElement('div'); acts.className = 'cred-card-actions';
+    const qrBtn = document.createElement('button'); qrBtn.type = 'button'; qrBtn.className = 'button primary sm'; qrBtn.textContent = '二维码 & 链接';
+    qrBtn.disabled = !item.can_show_qr;
+    qrBtn.addEventListener('click', () => openQrModal(item));
+    const rename = document.createElement('button'); rename.type = 'button'; rename.className = 'button sm'; rename.textContent = '重命名';
+    rename.addEventListener('click', () => openCredentialDialog(item));
+    acts.append(qrBtn, rename);
+    if (!item.protected) {
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'button danger sm'; del.textContent = '删除';
+      del.addEventListener('click', () => removeCredential(item));
+      acts.append(del);
+    }
+    card.append(head, meta, acts);
+    frag.append(card);
+  });
+  root.replaceChildren(frag);
+}
+
+async function loadCredentials() {
+  const r = await fetch('/api/credentials', {cache: 'no-store'});
+  const d = await r.json();
+  if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  state.credentials = d.credentials || [];
+  renderCredentials(); renderMiniCredentials(); populateDeviceOptions();
+}
+async function mutateCredential(payload) {
+  const r = await fetch('/api/credentials', {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf}, body: JSON.stringify(payload)});
+  const d = await r.json();
+  if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  state.credentials = d.credentials || []; state.billing = null;
+  renderCredentials(); renderMiniCredentials(); populateDeviceOptions();
+  return d;
+}
+function openCredentialDialog(item = null) {
+  state.editingId = item?.id || '';
+  setText('#credential-dialog-title', item ? '重命名凭据' : '新增凭据');
+  setText('#credential-dialog-note', item ? '只修改显示名称，不会更换 UUID；二维码备注会自动更新。' : '创建后将自动生成并展示扫码二维码与 VLESS 链接。');
+  setText('#credential-save', item ? '保存名称' : '创建并生成二维码');
+  $('#credential-name').value = item?.name || '';
+  setText('#credential-error', '');
+  $('#credential-dialog').showModal();
+  $('#credential-name').focus();
+}
+async function removeCredential(item) {
+  if (!confirm(`确定删除“${item.name || item.id}”？使用它的客户端将立即断开。`)) return;
+  try { await mutateCredential({action: 'delete', id: item.id}); toast('凭据已删除', 'good'); await loadOverview(); }
+  catch (err) { toast(`删除失败：${err.message || err}`, 'bad'); }
+}
+function populateDeviceOptions() {
+  const sel = $('#activity-device'); const cur = sel.value;
+  sel.replaceChildren(new Option('请选择凭据', ''));
+  state.credentials.forEach((item) => sel.append(new Option(item.name || item.id, item.id)));
+  sel.value = state.credentials.some((i) => i.id === cur) ? cur : (state.credentials[0]?.id || '');
+}
+function renderActivity(events) {
+  const root = $('#activity-list'); const frag = document.createDocumentFragment();
+  if (!events.length) { const p = document.createElement('p'); p.className = 'empty-box'; p.textContent = '没有符合条件的访问记录。'; frag.append(p); root.replaceChildren(frag); return; }
+  events.forEach((ev) => {
+    const card = document.createElement('article'); card.className = 'ops-history-event';
+    [
+      ['时间', formatTime(ev.timestamp), 'mono'],
+      ['凭据', ev.device_name || ev.device_id, ''],
+      ['来源 IP', `${ev.source_ip || '未知'} · ${ev.geo?.label || '位置暂不可用'}`, 'mono'],
+      ['目标地址', `${ev.target || '未知'}:${ev.target_port || ''}`, 'mono'],
+      ['协议', `${String(ev.transport || '').toUpperCase()} · ${ev.route || '未标注'}`, 'mono'],
+    ].forEach(([l, v, c]) => {
+      const cell = document.createElement('div');
+      const sp = document.createElement('span'); sp.className = 'ops-history-label'; sp.textContent = l;
+      const st = document.createElement('strong'); st.className = `ops-history-value ${c}`.trim(); st.textContent = v;
+      cell.append(sp, st); card.append(cell);
+    });
+    frag.append(card);
+  });
+  root.replaceChildren(frag);
+}
+async function loadActivity(reset = false) {
+  if (reset) { state.cursor = 0; state.nextCursor = 0; state.pageStack = []; }
+  const btn = $('#activity-refresh'); btn.disabled = true; setText('#activity-feedback', '正在搜索档案…');
+  try {
+    const device = $('#activity-device').value;
+    if (!device) { renderActivity([]); setText('#activity-feedback', '请先选择一个凭据'); return; }
+    const d = await fetchAccess({device, source: $('#activity-source').value.trim(), target: $('#activity-target').value.trim(), before: state.cursor, limit: 25});
+    renderActivity(d.events || []);
+    state.nextCursor = d.next_cursor || 0;
+    $('#activity-prev').disabled = !state.pageStack.length;
+    $('#activity-next').disabled = !d.has_more;
+    setText('#activity-page', `第 ${state.pageStack.length + 1} 页`);
+    setText('#activity-feedback', `档案已同步 · 本页 ${(d.events || []).length} 条`);
+    state.activityLoaded = true;
+  } catch (err) { setText('#activity-feedback', `搜索失败：${err.message || err}`); }
+  finally { btn.disabled = false; }
+}
+async function loadBilling() {
+  const btn = $('#billing-refresh'); btn.disabled = true; setText('#billing-feedback', '正在读取账单…');
+  try {
+    const r = await fetch('/api/billing/summary', {cache: 'no-store'});
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    state.billing = d;
+    const sub = d.subscription || {}; const usage = d.usage || {}; const inv = d.invoice || {};
+    const cur = inv.currency || sub.currency || 'CNY';
+    setText('#billing-plan', sub.plan_name || '未分配');
+    setText('#billing-connections', Number(usage.connections || 0).toLocaleString('zh-CN'));
+    setText('#billing-bytes', formatBytes(usage.total_bytes));
+    setText('#billing-total', formatMoney(inv.total_amount_cents, cur));
+    setText('#billing-period', `${formatTime(sub.period_start)} — ${formatTime(sub.period_end)}`);
+    setText('#billing-included', formatBytes(usage.included_bytes));
+    setText('#billing-direction', `${formatBytes(usage.bytes_in)} / ${formatBytes(usage.bytes_out)}`);
+    setText('#billing-overage', formatBytes(usage.overage_bytes));
+    const inc = Number(usage.included_bytes || 0); const tot = Number(usage.total_bytes || 0);
+    const pct = inc ? Math.min(100, (tot * 100) / inc) : 0;
+    $('#billing-progress').style.width = `${pct}%`;
+    setText('#billing-meter-note', usage.measured_bytes ? `${formatBytes(tot)} / ${formatBytes(inc)} · ${pct.toFixed(1)}%` : '暂时没有已计量字节流量，连接次数仍会持续记录。');
+    setText('#billing-feedback', '账单已更新');
+    renderMetrics({}, d);
+  } catch (err) { setText('#billing-feedback', `读取失败：${err.message || err}`); }
+  finally { btn.disabled = false; }
+}
+
+document.querySelectorAll('[data-theme-toggle]').forEach((n) => n.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('xray-theme', next); } catch {}
+}));
+async function refreshAll() { $('#refresh-button').disabled = true; try { await loadCredentials(); await loadOverview(); if (routeName() === 'billing') await loadBilling(); } finally { $('#refresh-button').disabled = false; } }
+$('#refresh-button').addEventListener('click', refreshAll);
+$('#billing-refresh').addEventListener('click', loadBilling);
+$('#activity-form').addEventListener('submit', (e) => { e.preventDefault(); loadActivity(true); });
+$('#activity-refresh').addEventListener('click', () => loadActivity(true));
+$('#activity-reset').addEventListener('click', () => { $('#activity-source').value = ''; $('#activity-target').value = ''; loadActivity(true); });
+$('#activity-prev').addEventListener('click', () => { if (!state.pageStack.length) return; state.cursor = state.pageStack.pop() || 0; loadActivity(false); });
+$('#activity-next').addEventListener('click', () => { if (!state.nextCursor) return; state.pageStack.push(state.cursor); state.cursor = state.nextCursor; loadActivity(false); });
+$('#add-credential').addEventListener('click', () => openCredentialDialog());
+$('#credential-cancel').addEventListener('click', () => $('#credential-dialog').close());
+$('#qr-close').addEventListener('click', () => $('#qr-dialog').close());
+$('#qr-copy-uri').addEventListener('click', async () => {
+  const val = $('#qr-uri-value').value;
+  if (!val) return;
+  try { await navigator.clipboard.writeText(val); toast('VLESS 链接已复制', 'good'); }
+  catch { $('#qr-uri-value').select(); toast('请手动复制选中的链接', 'info'); }
+});
+$('#credential-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#credential-name').value.trim().replace(/\s+/g, ' ');
+  if (!name || name.length > 40) { setText('#credential-error', '请输入 1–40 个字符的显示名称'); return; }
+  const saveBtn = $('#credential-save'); saveBtn.disabled = true; setText('#credential-error', '');
+  try {
+    const isAdd = !state.editingId;
+    const data = await mutateCredential(isAdd ? {action: 'add', name} : {action: 'rename', id: state.editingId, name});
+    $('#credential-dialog').close();
+    toast(isAdd ? '新凭据已创建并生成二维码' : '名称已更新', 'good');
+    if (isAdd) {
+      const created = state.credentials.find((c) => c.id === data.changed_id);
+      if (created) openQrModal(created);
+    }
+    await loadOverview();
+  } catch (err) { setText('#credential-error', String(err.message || err)); }
+  finally { saveBtn.disabled = false; }
+});
+async function doLogout() {
+  try { await fetch('/api/auth/logout', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': state.csrf}, body: '{}', cache: 'no-store'}); }
+  finally { location.replace('/login'); }
+}
+$('#logout').addEventListener('click', doLogout);
+$('#logout-mobile').addEventListener('click', doLogout);
+window.addEventListener('hashchange', updateRoute);
+(async () => { try { await loadIdentity(); await refreshAll(); updateRoute(); } catch (_) {} })();
+</script>
+</body>
+</html>

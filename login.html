@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录 · Xray Control Plane</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('xray-theme')||'dark'}catch{}</script>
+</head>
+<body>
+  <button id="theme-toggle" class="button icon-button theme-floating" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a6.5 6.5 0 1 0 9 9 8.5 8.5 0 1 1-9-9Z"/></svg>
+  </button>
+  <main class="login-page">
+    <section class="login-layout" aria-labelledby="login-title">
+      <div class="login-story">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke-width="2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <div>
+            <h1 class="brand-title">Xray Console</h1>
+            <p class="brand-caption">VLESS Reality Control Plane</p>
+          </div>
+        </div>
+        <div class="login-message">
+          <p class="eyebrow" style="color:rgba(255,255,255,.78)">ZERO-TRUST ACCESS</p>
+          <h1>让每一条连接<br>清晰可控。</h1>
+          <p>统一管理多出口设备凭据、即时二维码分发、实时流量诊断与长期访问审计。</p>
+        </div>
+        <div class="trust-list" aria-label="核心能力">
+          <div class="trust-item"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/></svg><span>凭据自动生成高清晰二维码</span></div>
+          <div class="trust-item"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 12 2 2 4-4"/><path d="M12 22c5-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 3 8 8 10Z"/></svg><span>多出口分流与角色权限隔离</span></div>
+          <div class="trust-item"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg><span>毫秒级日志检索与安全审计</span></div>
+        </div>
+      </div>
+      <div class="login-form-side">
+        <p class="eyebrow">SECURE SIGN-IN</p>
+        <h2 id="login-title">欢迎回来</h2>
+        <p>使用管理员或普通用户账户登录控制台。</p>
+        <form id="login-form" class="login-form" novalidate>
+          <label for="username">用户名
+            <input id="username" name="username" autocomplete="username" maxlength="64" placeholder="输入用户名" required autofocus>
+          </label>
+          <label for="password">密码
+            <div class="password-wrap">
+              <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" placeholder="输入密码" required>
+              <button id="toggle-password" class="password-toggle" type="button" aria-label="显示或隐藏密码" title="显示或隐藏密码">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
+          <p id="error" class="login-error" role="alert" aria-live="polite"></p>
+          <button id="submit" class="button primary" type="submit">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5M15 12H3"/></svg>
+            <span>安全登录</span>
+          </button>
+        </form>
+        <p class="login-note">所有登录与敏感操作均写入审计日志，请勿在公共设备上保存凭证。</p>
+      </div>
+    </section>
+  </main>
+<script>
+const form = document.querySelector('#login-form');
+const submit = document.querySelector('#submit');
+const submitLabel = submit.querySelector('span');
+const errorBox = document.querySelector('#error');
+const passwordInput = document.querySelector('#password');
+
+document.querySelector('#theme-toggle').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('xray-theme', next); } catch {}
+});
+
+document.querySelector('#toggle-password').addEventListener('click', () => {
+  passwordInput.type = passwordInput.type === 'password' ? 'text' : 'password';
+  passwordInput.focus();
+});
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  errorBox.textContent = '';
+  const username = document.querySelector('#username').value.trim();
+  const password = passwordInput.value;
+  if (!username || !password) {
+    errorBox.textContent = '请输入用户名和密码';
+    return;
+  }
+  submit.disabled = true;
+  submitLabel.textContent = '正在验证…';
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username, password}),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    location.replace(data.next || '/admin');
+  } catch (error) {
+    errorBox.textContent = String(error.message || error);
+    passwordInput.value = '';
+    passwordInput.focus();
+  } finally {
+    submit.disabled = false;
+    submitLabel.textContent = '安全登录';
+  }
+});
+
+fetch('/api/auth/me', {cache: 'no-store'})
+  .then((r) => (r.ok ? r.json() : null))
+  .then((data) => {
+    if (data?.ok && data.user) {
+      location.replace(data.user.role === 'admin' ? '/admin' : '/user');
+    }
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>

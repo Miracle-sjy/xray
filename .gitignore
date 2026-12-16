@@ -1,0 +1,15 @@
+*.py[cod]
+__pycache__/
+.pytest_cache/
+*.db
+*.db-shm
+*.db-wal
+*.pem
+*.crt
+*.key
+.env
+*.env
+xray/
+etc/
+qr/
+stitch_v2ray_api_dashboard/

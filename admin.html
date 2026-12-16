@@ -1,0 +1,1831 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>控制台 · Xray Control Plane</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('xray-theme')||'dark'}catch{}</script>
+</head>
+<body>
+<a class="skip-link" href="#dashboard-page">跳到主要内容</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-brand" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke-width="2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 7h.01M8 17h.01M16 7h.01M16 17h.01"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M18 5l2 2M15 8l2 2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22c5-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 3 8 8 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-audit" viewBox="0 0 24 24"><path d="M9 11h6M9 15h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="m7 15 3-4 3 2 5-7"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6.5 6.5 0 1 0 9 9 8.5 8.5 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5M15 12H3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 11M5.5 15A7 7 0 0 0 18 17.5l2-4.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></symbol>
+</svg>
+
+<div class="app-shell">
+  <aside class="sidebar" aria-label="管理员导航">
+    <div class="brand">
+      <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg></span>
+      <div><h1 class="brand-title">Xray Console</h1><p class="brand-caption">Control Plane v3</p></div>
+    </div>
+
+    <p class="nav-section-label">控制平面</p>
+    <nav class="sidebar-nav">
+      <button class="nav-button active" data-page="dashboard" type="button"><svg class="icon"><use href="#i-grid"/></svg><span>运行概览</span></button>
+      <button class="nav-button" data-page="credentials" type="button"><svg class="icon"><use href="#i-key"/></svg><span>设备凭据</span><span id="nav-cred-count" class="nav-badge">0</span></button>
+      <button class="nav-button" data-page="egress" type="button"><svg class="icon"><use href="#i-globe"/></svg><span>出口监控</span><span id="nav-egress-badge" class="nav-badge">—</span></button>
+      <button class="nav-button" data-page="billing" type="button"><svg class="icon"><use href="#i-chart"/></svg><span>用量计费</span></button>
+    </nav>
+
+    <p class="nav-section-label">观测与运维</p>
+    <nav class="sidebar-nav">
+      <button class="nav-button" data-page="diagnostics" type="button"><svg class="icon"><use href="#i-activity"/></svg><span>运行诊断</span></button>
+      <button class="nav-button" data-page="history" type="button"><svg class="icon"><use href="#i-log"/></svg><span>访问记录</span></button>
+      <button class="nav-button" data-page="audit" type="button"><svg class="icon"><use href="#i-audit"/></svg><span>安全审计</span></button>
+      <button class="nav-button" data-page="system" type="button"><svg class="icon"><use href="#i-shield"/></svg><span>系统运维</span></button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="account-block">
+        <span class="account-avatar" id="admin-avatar">A</span>
+        <div class="account-copy"><span class="account-name" data-account-name>正在验证</span><span class="account-role">系统管理员</span></div>
+      </div>
+      <button class="nav-button" data-theme-toggle type="button"><svg class="icon"><use href="#i-moon"/></svg><span>切换明暗主题</span></button>
+      <button class="nav-button" data-logout type="button"><svg class="icon"><use href="#i-logout"/></svg><span>安全退出</span></button>
+    </div>
+  </aside>
+
+  <header class="mobile-header">
+    <div class="mobile-header-top">
+      <div class="brand"><span class="brand-mark" style="width:34px;height:34px;border-radius:10px"><svg class="icon"><use href="#i-brand"/></svg></span><h1 class="brand-title">Xray Console</h1></div>
+      <div class="page-actions">
+        <button class="button icon-button" data-theme-toggle type="button" aria-label="切换主题"><svg class="icon"><use href="#i-moon"/></svg></button>
+        <button class="button icon-button" data-logout type="button" aria-label="退出登录"><svg class="icon"><use href="#i-logout"/></svg></button>
+      </div>
+    </div>
+    <nav class="mobile-nav" aria-label="移动端导航">
+      <button class="nav-button active" data-page="dashboard" type="button">概览</button>
+      <button class="nav-button" data-page="credentials" type="button">凭据</button>
+      <button class="nav-button" data-page="egress" type="button">出口</button>
+      <button class="nav-button" data-page="billing" type="button">计费</button>
+      <button class="nav-button" data-page="diagnostics" type="button">诊断</button>
+      <button class="nav-button" data-page="history" type="button">记录</button>
+      <button class="nav-button" data-page="audit" type="button">审计</button>
+      <button class="nav-button" data-page="system" type="button">运维</button>
+    </nav>
+  </header>
+
+  <div class="main-area"><div class="content">
+    <p id="global-feedback" class="sr-only-feedback" role="status" aria-live="polite"></p>
+
+    <!-- DASHBOARD -->
+    <main id="dashboard-page">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">OPERATIONS CENTER</p>
+          <h2 class="page-title">运行概览</h2>
+          <p class="page-subtitle">实时掌握 Xray 核心状态、24 小时连接趋势、出口健康度与设备凭据。</p>
+        </div>
+        <div class="page-actions">
+          <button id="dash-add-cred" class="button primary" type="button"><svg class="icon"><use href="#i-plus"/></svg>新增凭据</button>
+          <button id="refresh-dashboard" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新状态</button>
+        </div>
+      </header>
+
+      <section class="metric-grid" aria-label="核心统计">
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon purple"><svg class="icon"><use href="#i-key"/></svg></span><span class="status-chip info">自动二维码</span></div>
+          <span class="metric-label">设备凭据</span>
+          <strong id="metric-credentials" class="metric-value">0</strong>
+          <span id="metric-cred-sub" class="metric-sub">读取中</span>
+        </article>
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon cyan"><svg class="icon"><use href="#i-activity"/></svg></span><span class="pill blue">近 1 小时</span></div>
+          <span class="metric-label">已接受连接</span>
+          <strong id="metric-1h-accepted" class="metric-value">—</strong>
+          <span id="metric-1h-ips" class="metric-sub">来源 IP 读取中</span>
+        </article>
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon"><svg class="icon"><use href="#i-globe"/></svg></span><span id="metric-egress-chip" class="pill cyan">SOCKS5</span></div>
+          <span class="metric-label">独立出口凭据</span>
+          <strong id="metric-dedicated" class="metric-value">0</strong>
+          <span id="metric-default-sub" class="metric-sub">默认出口 0 个</span>
+        </article>
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon green"><svg class="icon"><use href="#i-shield"/></svg></span><span id="metric-cert-chip" class="status-chip good">TLS</span></div>
+          <span class="metric-label">证书剩余 / 磁盘可用</span>
+          <strong id="metric-cert-days" class="metric-value">—</strong>
+          <span id="metric-disk-sub" class="metric-sub">宿主机状态读取中</span>
+        </article>
+      </section>
+
+      <section class="overview-grid">
+        <article class="card section-card">
+          <div class="section-head">
+            <div><h2>近 24 小时连接趋势</h2><p>按小时统计已接受连接波动（索引聚合）</p></div>
+            <span id="trend-24h-total" class="pill blue tabular">—</span>
+          </div>
+          <div id="dashboard-trend-chart" class="chart-wrap"><p class="muted small-text">正在加载趋势图…</p></div>
+        </article>
+
+        <article class="card section-card">
+          <div class="section-head">
+            <div><h2>Xray 核心服务</h2><p>systemd 实时状态与近 1 小时路由分布</p></div>
+            <span id="service-chip" class="status-chip warn">读取中</span>
+          </div>
+          <div class="service-hero" style="padding:14px 16px;margin-bottom:14px">
+            <span id="service-orb" class="service-orb" style="width:48px;height:48px;border-radius:14px"><svg class="icon"><use href="#i-server"/></svg></span>
+            <div class="service-copy">
+              <strong id="service-state" style="font-size:16px">正在读取</strong>
+              <p id="analysis-summary" style="font-size:12px">等待分析结果</p>
+            </div>
+          </div>
+          <div id="dashboard-routes" class="route-bars"><p class="muted small-text">正在统计路由分布…</p></div>
+        </article>
+      </section>
+
+      <section class="card section-card">
+        <div class="section-head">
+          <div><h2>快速凭据入口</h2><p>一键查看自动二维码、导出多端配置或检查出口状态</p></div>
+          <button class="button ghost sm" data-page="credentials" type="button">管理全部凭据</button>
+        </div>
+        <div id="dashboard-quick-creds" class="quick-cred-grid"><p class="muted small-text">正在加载凭据…</p></div>
+      </section>
+    </main>
+
+    <!-- CREDENTIALS (ROW LAYOUT) -->
+    <main id="credentials-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">CREDENTIAL VAULT</p>
+          <h2 class="page-title">设备凭据</h2>
+          <p class="page-subtitle">每行清晰展示凭据、实时出口健康度、策略配额与全生命周期操作。</p>
+        </div>
+        <div class="page-actions">
+          <button id="refresh-credentials" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+          <button id="open-add-credential" class="button primary" type="button"><svg class="icon"><use href="#i-plus"/></svg>新增凭据</button>
+        </div>
+      </header>
+
+      <aside class="notice"><svg class="icon"><use href="#i-info"/></svg><span>新增支持选填出口代理（<code class="mono">IP:端口:用户名:密码</code>）、备注、到期时间与月流量上限；支持暂停保号、轮换 UUID 及导出 VLESS / Clash / sing-box 配置。</span></aside>
+
+      <div class="toolbar-bar">
+        <div class="search-input-wrap">
+          <svg class="icon"><use href="#i-search"/></svg>
+          <input id="cred-search" type="search" placeholder="搜索设备名称、备注、凭据 ID 或出口 IP…" autocomplete="off">
+        </div>
+        <div class="segmented" role="group" aria-label="出口筛选">
+          <button id="filter-all" class="active" type="button">全部</button>
+          <button id="filter-dedicated" type="button">独立出口</button>
+          <button id="filter-default" type="button">默认出口</button>
+          <button id="filter-paused" type="button">已暂停</button>
+        </div>
+      </div>
+
+      <section class="card data-card">
+        <div class="section-head">
+          <div><h2>连接身份列表</h2><p>当前显示 <span id="cred-filtered-count">0</span> 个凭据（点击凭据标识可快速复制）</p></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>设备名称 / 备注</th>
+                <th>凭据标识</th>
+                <th>出口代理 / 健康度</th>
+                <th>限制策略</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="credentials-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- EGRESS HEALTH MONITOR -->
+    <main id="egress-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">EGRESS MONITOR</p>
+          <h2 class="page-title">出口代理健康监控</h2>
+          <p class="page-subtitle">实时探测所有 SOCKS5 住宅代理的连通性、延迟、真实出口 IP 与地理归属（后台每 10 分钟自动巡检）。</p>
+        </div>
+        <div class="page-actions">
+          <button id="probe-all-egress" class="button primary" type="button"><svg class="icon"><use href="#i-activity"/></svg>全部立即测活</button>
+        </div>
+      </header>
+
+      <section class="metric-grid" aria-label="出口统计">
+        <article class="card metric-card"><span class="metric-label">纳管 SOCKS5 出口</span><strong id="eg-total" class="metric-value">0</strong></article>
+        <article class="card metric-card"><span class="metric-label">在线正常</span><strong id="eg-online" class="metric-value" style="color:var(--green)">0</strong></article>
+        <article class="card metric-card"><span class="metric-label">探测异常</span><strong id="eg-error" class="metric-value" style="color:var(--red)">0</strong></article>
+        <article class="card metric-card"><span class="metric-label">平均延迟</span><strong id="eg-avg-latency" class="metric-value">—</strong></article>
+      </section>
+
+      <section class="card data-card">
+        <div class="section-head">
+          <div><h2>出口节点状态</h2><p id="egress-feedback">读取中…</p></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>出口标签</th><th>代理地址</th><th>连通状态</th><th>延迟</th><th>实测公网 IP / 归属地</th><th>绑定凭据</th><th>操作</th></tr></thead>
+            <tbody id="egress-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- BILLING / USAGE -->
+    <main id="billing-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">USAGE & BILLING</p>
+          <h2 class="page-title">用量计费</h2>
+          <p class="page-subtitle">通过 Xray StatsService 实时采集真实上行/下行流量，按月度核算套餐费用与每日趋势。</p>
+        </div>
+        <div class="page-actions">
+          <select id="billing-month" aria-label="选择统计周期" style="min-height:38px;font-size:13px"></select>
+          <button id="poll-traffic" class="button" type="button"><svg class="icon"><use href="#i-activity"/></svg>立即采集</button>
+          <button id="refresh-billing" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>
+          <button id="create-plan" class="button primary" type="button"><svg class="icon"><use href="#i-plus"/></svg>新增套餐</button>
+        </div>
+      </header>
+
+      <section class="metric-grid" aria-label="计费统计">
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon cyan"><svg class="icon"><use href="#i-activity"/></svg></span><span class="pill blue" id="billing-period-badge">本月</span></div>
+          <span class="metric-label">总计量流量</span>
+          <strong id="billing-byte-total" class="metric-value">0 B</strong>
+          <span id="billing-dir-sub" class="metric-sub">上行 0 B · 下行 0 B</span>
+        </article>
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon purple"><svg class="icon"><use href="#i-server"/></svg></span></div>
+          <span class="metric-label">连接总数</span>
+          <strong id="billing-conn-total" class="metric-value">0</strong>
+          <span class="metric-sub">与 SQLite 访问档案同步</span>
+        </article>
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon green"><svg class="icon"><use href="#i-chart"/></svg></span></div>
+          <span class="metric-label">本期应收合计</span>
+          <strong id="billing-revenue-total" class="metric-value">¥0.00</strong>
+          <span id="billing-billed-sub" class="metric-sub">已绑定套餐 0 个凭据</span>
+        </article>
+        <article class="card metric-card">
+          <div class="metric-top"><span class="metric-icon"><svg class="icon"><use href="#i-info"/></svg></span><span id="billing-meter-chip" class="status-chip warn">检测中</span></div>
+          <span class="metric-label">StatsService 采集</span>
+          <strong id="billing-meter-state" class="metric-value" style="font-size:18px;margin-top:8px">—</strong>
+          <span id="billing-meter-sub" class="metric-sub">等待同步</span>
+        </article>
+      </section>
+
+      <section class="card section-card" style="margin-bottom:16px">
+        <div class="section-head">
+          <div><h2>近 14 天每日流量趋势</h2><p>真实计量上行与下行字节走势</p></div>
+          <div class="chart-legend">
+            <span><i class="legend-dot" style="background:var(--cyan)"></i>上行</span>
+            <span><i class="legend-dot" style="background:var(--blue)"></i>下行</span>
+          </div>
+        </div>
+        <div id="billing-daily-chart" class="chart-wrap"><p class="muted small-text">正在加载流量图表…</p></div>
+      </section>
+
+      <section class="card data-card">
+        <div class="section-head">
+          <div><h2>凭据用量与费用明细</h2><p>按凭据实时统计真实上行、下行、配额进度与应付费用</p></div>
+          <span id="credential-usage-feedback" class="muted small-text"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>凭据 / 出口</th><th>绑定套餐</th><th>连接数</th><th>上行</th><th>下行</th><th>总流量 / 配额</th><th>本期费用</th><th>操作</th></tr></thead>
+            <tbody id="credential-usage-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card data-card">
+        <div class="section-head"><div><h2>计费套餐</h2><p>支持设置基础月费、包含流量配额与超额每 GiB 单价</p></div></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>套餐名称</th><th>基础月费</th><th>包含流量</th><th>超额 / GiB</th><th>周期</th><th>状态</th></tr></thead>
+            <tbody id="billing-plans-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- AUDIT -->
+    <main id="audit-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">SECURITY AUDIT</p>
+          <h2 class="page-title">安全审计</h2>
+          <p class="page-subtitle">追踪登录尝试、敏感链接/二维码查看、策略熔断与配置变更。</p>
+        </div>
+        <button id="refresh-audit" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新记录</button>
+      </header>
+      <section class="card data-card">
+        <div class="section-head"><div><h2>操作时间线</h2><p>不保存密码、出口代理密码或完整 VLESS 链接</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>时间</th><th>操作者</th><th>动作</th><th>对象</th><th>结果</th><th>来源 IP</th><th>详情</th></tr></thead><tbody id="audit-body"></tbody></table></div>
+      </section>
+    </main>
+
+    <!-- DIAGNOSTICS -->
+    <main id="diagnostics-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">XRAY OBSERVABILITY</p>
+          <h2 class="page-title">运行诊断</h2>
+          <p class="page-subtitle">高速分析本机 Xray 日志，查看来源 IP、访问目标与自动化诊断建议。</p>
+        </div>
+        <div class="page-actions">
+          <label class="ops-select-label">时间范围<select id="ops-since"><option value="15m">最近 15 分钟</option><option value="1h" selected>最近 1 小时</option><option value="6h">最近 6 小时</option><option value="24h">最近 24 小时</option></select></label>
+          <label class="ops-check"><input id="ops-auto" type="checkbox" checked> 每 60 秒自动刷新</label>
+          <button id="ops-refresh" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新分析</button>
+        </div>
+      </header>
+      <p id="ops-feedback" class="feedback" role="status" aria-live="polite"></p>
+      <section class="ops-summary card"><div><h2 id="ops-headline">正在分析日志</h2><p id="ops-scope" class="muted">请稍候……</p></div><span id="ops-level" class="status-chip warn">读取中</span></section>
+      <section id="ops-metrics" class="metric-grid ops-metrics" aria-label="日志分析指标"></section>
+      <section class="ops-grid">
+        <article class="card section-card"><div class="section-head"><div><h2>来源 IP</h2><p>点击来源 IP 展开访问目标明细</p></div></div><div class="table-wrap"><table class="ops-source-table"><thead><tr><th>来源 IP</th><th>估算位置 / 网络</th><th>连接</th><th>占比</th><th>最后出现</th></tr></thead><tbody id="ops-clients"></tbody></table></div></article>
+        <article class="card section-card"><div class="section-head"><div><h2>热门目标</h2><p>按连接数展示目标及来源分布</p></div></div><div id="ops-targets" class="ops-target-list"></div></article>
+      </section>
+      <section class="card section-card" style="margin-bottom:16px"><div class="section-head"><div><h2>诊断结论</h2><p>明确区分事实、推测与建议</p></div></div><div id="ops-issues" class="ops-issues"></div></section>
+      <section class="card section-card"><div class="section-head"><div><h2>凭据活动</h2><p>点击卡片查看详情与二维码</p></div></div><div id="ops-devices" class="ops-device-grid"></div></section>
+    </main>
+
+    <!-- HISTORY -->
+    <main id="history-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">PERSISTENT ACCESS ARCHIVE</p>
+          <h2 class="page-title">长期访问记录</h2>
+          <p class="page-subtitle">毫秒级索引检索本机 SQLite 永久访问档案。</p>
+        </div>
+        <button id="history-refresh" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新记录</button>
+      </header>
+      <section class="ops-history-summary">
+        <article class="card"><span class="metric-label">已归档事件</span><strong id="history-total" class="metric-value">0</strong></article>
+        <article class="card"><span class="metric-label">最早记录</span><strong id="history-first" class="history-value">无</strong></article>
+        <article class="card"><span class="metric-label">最近记录</span><strong id="history-last" class="history-value">无</strong></article>
+      </section>
+      <form id="history-search" class="card ops-history-filters" role="search">
+        <label>凭据 ID<input id="history-device" list="history-device-options" maxlength="160" autocomplete="off" placeholder="全部凭据"></label>
+        <datalist id="history-device-options"></datalist>
+        <label>来源 IP<input id="history-source" maxlength="64" inputmode="decimal" autocomplete="off" placeholder="支持前缀"></label>
+        <label>目标地址<input id="history-target" maxlength="200" autocomplete="off" placeholder="例如 google"></label>
+        <label class="ops-date-field">开始时间<span class="ops-date-control"><input id="history-from" type="datetime-local" lang="zh-CN" aria-label="开始时间"><span class="ops-date-placeholder" aria-hidden="true">选择本地时间</span></span></label>
+        <label class="ops-date-field">结束时间<span class="ops-date-control"><input id="history-to" type="datetime-local" lang="zh-CN" aria-label="结束时间"><span class="ops-date-placeholder" aria-hidden="true">选择本地时间</span></span></label>
+        <div class="ops-filter-actions"><button id="history-reset" class="button" type="button">清空</button><button id="history-submit" class="button primary" type="submit">搜索</button></div>
+      </form>
+      <section class="card section-card">
+        <div class="section-head"><div><h2>访问事件</h2><p id="history-feedback" class="muted">等待搜索</p></div></div>
+        <div id="history-results" class="ops-history-list"></div>
+        <div class="ops-pagination"><button id="history-previous" class="button sm" type="button" disabled>上一页</button><span id="history-page-number">第 1 页</span><button id="history-next" class="button sm" type="button" disabled>下一页</button></div>
+      </section>
+    </main>
+
+    <!-- SYSTEM OPS -->
+    <main id="system-page" hidden>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">SYSTEM OPERATIONS</p>
+          <h2 class="page-title">系统运维与安全</h2>
+          <p class="page-subtitle">宿主机健康、证书监控、数据库瘦身、告警通知、安全会话与配置快照回滚。</p>
+        </div>
+        <button id="refresh-system" class="button" type="button"><svg class="icon"><use href="#i-refresh"/></svg>刷新状态</button>
+      </header>
+
+      <section class="sys-grid">
+        <article class="card section-card">
+          <div class="section-head"><div><h2>宿主机与证书状态</h2><p>实时采样 CPU、内存、磁盘与 TLS 证书有效期</p></div></div>
+          <div id="sys-host-kv"></div>
+        </article>
+
+        <article class="card section-card">
+          <div class="section-head"><div><h2>访问档案存储治理</h2><p>按保留天数分批安全清理旧记录并回收磁盘空间</p></div></div>
+          <div id="sys-storage-kv" style="margin-bottom:14px"></div>
+          <form id="retention-form" class="form">
+            <div class="form-row-2">
+              <label>自动保留天数（0=不自动清理）<input id="set-retention-days" type="number" min="0" max="3650" value="0"></label>
+              <label>立即清理 N 天前记录<input id="manual-prune-days" type="number" min="1" max="3650" value="30"></label>
+            </div>
+            <div class="actions">
+              <button class="button primary sm" type="submit">保存自动策略</button>
+              <button id="run-prune-now" class="button danger sm" type="button">立即清理并回收空间</button>
+            </div>
+          </form>
+        </article>
+      </section>
+
+      <section class="sys-grid">
+        <article class="card section-card">
+          <div class="section-head"><div><h2>告警通知推送</h2><p>出口异常离线或凭据到期/超额自动熔断时主动通知</p></div></div>
+          <form id="notify-form" class="form">
+            <label>Telegram Bot Token（留空不变，清空请填单空格再保存）
+              <input id="set-tg-token" class="mono" placeholder="例如 123456:ABC-DEF..." autocomplete="off">
+            </label>
+            <label>Telegram Chat ID
+              <input id="set-tg-chat" class="mono" placeholder="例如 987654321" autocomplete="off">
+            </label>
+            <label>通用 Webhook URL（支持飞书 / 钉钉 / Bark / 自定义）
+              <input id="set-webhook" class="mono" placeholder="https://..." autocomplete="off">
+            </label>
+            <label class="check-row"><input id="set-alert-egress" type="checkbox" checked> 出口代理探测异常时推送告警</label>
+            <label class="check-row"><input id="set-alert-policy" type="checkbox" checked> 凭据到期或超额自动停用时推送告警</label>
+            <div class="actions">
+              <button class="button primary sm" type="submit">保存通知配置</button>
+              <button id="test-notify" class="button sm" type="button">发送测试消息</button>
+            </div>
+          </form>
+        </article>
+
+        <article class="card section-card">
+          <div class="section-head"><div><h2>管理员安全中心</h2><p>在线修改登录密码与管理活跃会话</p></div></div>
+          <form id="admin-pwd-form" class="form" style="margin-bottom:18px">
+            <label>当前密码<input id="cur-admin-pwd" type="password" autocomplete="current-password" required></label>
+            <label>新密码（至少 10 个字符）<input id="new-admin-pwd" type="password" minlength="10" autocomplete="new-password" required></label>
+            <div class="actions"><button class="button primary sm" type="submit">修改管理员密码</button></div>
+          </form>
+          <div class="section-head" style="margin-bottom:10px">
+            <div><h2 style="font-size:15px">当前活跃登录会话</h2></div>
+            <button id="revoke-other-sessions" class="button danger sm" type="button">下线其他会话</button>
+          </div>
+          <div id="sys-sessions-list" class="route-bars"></div>
+        </article>
+      </section>
+
+      <section class="card data-card">
+        <div class="section-head"><div><h2>Xray 配置快照管理</h2><p>每次配置变更前自动留档；恢复前会执行 <code class="mono">xray run -test</code> 校验并备份当前配置</p></div></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>快照文件名</th><th>备份时间</th><th>大小</th><th>包含设备清单</th><th>操作</th></tr></thead>
+            <tbody id="sys-backups-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div></div>
+</div>
+
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+<!-- DIALOGS -->
+<dialog id="credential-dialog">
+  <form id="credential-form" class="dialog-body form" method="dialog">
+    <p class="eyebrow">NEW CREDENTIAL</p>
+    <h2>新增设备凭据</h2>
+    <p class="muted">创建后将自动配置分流、校验 Xray 配置并弹出二维码。</p>
+    <label>设备名称
+      <input id="new-credential-name" maxlength="40" placeholder="例如：fuyou住宅223 / 个人手机" required>
+    </label>
+    <label>出口代理（可选）
+      <input id="new-credential-egress" class="mono" maxlength="512" autocomplete="off" placeholder="IP:端口:用户名:密码（留空则走默认服务器出口）">
+      <span class="field-hint">示例：<code class="mono">203.0.113.10:1080:proxyuser:proxypass</code>（也支持无认证 <code class="mono">IP:端口</code>）</span>
+    </label>
+    <label>备注（可选）
+      <input id="new-credential-note" maxlength="120" placeholder="例如：使用人、设备型号或用途">
+    </label>
+    <div class="form-row-2">
+      <label>到期时间（可选，到期自动暂停）<input id="new-credential-expires" type="datetime-local"></label>
+      <label>月流量上限 GiB（0=不限制）<input id="new-credential-quota" type="number" min="0" step="1" value="0"></label>
+    </div>
+    <p id="credential-form-error" class="feedback" style="color:var(--red)" role="alert"></p>
+    <div class="dialog-actions">
+      <button class="button" data-close="credential-dialog" type="button">取消</button>
+      <button class="button primary" type="submit">创建并生成二维码</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="meta-dialog">
+  <form id="meta-form" class="dialog-body form" method="dialog">
+    <p class="eyebrow">LIFECYCLE & POLICY</p>
+    <h2 id="meta-dialog-title">编辑备注与限制策略</h2>
+    <p class="muted">仅更新元数据，不会重启 Xray 服务；设置到期时间或月流量上限后由后台每分钟自动巡检熔断。</p>
+    <label>备注<input id="meta-note" maxlength="120" placeholder="可留空"></label>
+    <div class="form-row-2">
+      <label>到期时间（留空=永不过期）<input id="meta-expires" type="datetime-local"></label>
+      <label>月流量上限 GiB（0=不限制）<input id="meta-quota" type="number" min="0" step="1" value="0"></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="button" data-close="meta-dialog" type="button">取消</button>
+      <button class="button primary" type="submit">保存策略</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="egress-dialog">
+  <form id="egress-form" class="dialog-body form" method="dialog">
+    <p class="eyebrow">EGRESS ROUTING</p>
+    <h2 id="egress-dialog-title">配置出口代理</h2>
+    <p id="egress-dialog-current" class="muted"></p>
+    <label>新的出口代理（留空则恢复默认服务器出口）
+      <input id="egress-proxy-value" class="mono" maxlength="512" autocomplete="off" placeholder="IP:端口:用户名:密码">
+      <span class="field-hint">修改后将通过 <code class="mono">xray -test</code> 校验并重启 Xray 应用路由。</span>
+    </label>
+    <p id="egress-form-error" class="feedback" style="color:var(--red)" role="alert"></p>
+    <div class="dialog-actions">
+      <button id="egress-reset-default" class="button danger" type="button" style="margin-right:auto">恢复默认出口</button>
+      <button class="button" data-close="egress-dialog" type="button">取消</button>
+      <button class="button primary" type="submit">保存出口</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rename-dialog">
+  <form id="rename-form" class="dialog-body form" method="dialog">
+    <p class="eyebrow">RENAME</p>
+    <h2>重命名凭据</h2>
+    <p class="muted">仅修改显示名称，不更改 UUID；二维码备注会自动同步更新。</p>
+    <label>新名称<input id="rename-value" maxlength="40" required></label>
+    <div class="dialog-actions">
+      <button class="button" data-close="rename-dialog" type="button">取消</button>
+      <button class="button primary" type="submit">保存名称</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="plan-dialog">
+  <form id="plan-form" class="dialog-body form" method="dialog">
+    <p class="eyebrow">NEW PLAN</p>
+    <h2>新增计费套餐</h2>
+    <div class="form-row-2">
+      <label>套餐 ID<input id="plan-id" class="mono" placeholder="如 residential-100g" required></label>
+      <label>套餐名称<input id="plan-name" placeholder="如 住宅 100G 月付" required></label>
+    </div>
+    <div class="form-row-2">
+      <label>基础月费（元）<input id="plan-price-yuan" type="number" min="0" step="0.01" value="0" required></label>
+      <label>包含流量（GiB）<input id="plan-included" type="number" min="0" step="1" value="100" required></label>
+    </div>
+    <div class="form-row-2">
+      <label>超额单价（元 / GiB）<input id="plan-overage-yuan" type="number" min="0" step="0.01" value="0" required></label>
+      <label>计费周期（天）<input id="plan-days" type="number" min="1" max="366" value="30" required></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="button" data-close="plan-dialog" type="button">取消</button>
+      <button class="button primary" type="submit">保存套餐</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="assign-plan-dialog">
+  <form id="assign-plan-form" class="dialog-body form" method="dialog">
+    <p class="eyebrow">ASSIGN PLAN</p>
+    <h2 id="assign-plan-title">为凭据分配套餐</h2>
+    <label>选择计费套餐<select id="assign-plan-select"></select></label>
+    <div class="dialog-actions">
+      <button class="button" data-close="assign-plan-dialog" type="button">取消</button>
+      <button class="button primary" type="submit">保存分配</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="qr-dialog" style="width:min(580px, calc(100% - 28px))">
+  <div class="dialog-body qr-dialog-body">
+    <p class="eyebrow">AUTO-GENERATED QR & MULTI-CLIENT EXPORT</p>
+    <h2 id="qr-title">凭据二维码与导入</h2>
+    <p id="qr-subtitle" class="muted">支持 Shadowrocket / v2rayN / Hiddify 扫码，或一键导出 Clash(Mihomo) / sing-box 配置。</p>
+    <figure class="credential-qr-figure">
+      <div class="qr-frame" style="width:min(240px, 100%)"><img id="credential-qr-image" alt="VLESS 凭据二维码"></div>
+    </figure>
+    <div class="export-tabs" role="tablist">
+      <button class="button sm primary" data-export-tab="vless" type="button">VLESS 链接</button>
+      <button class="button sm" data-export-tab="clash" type="button">Clash / Mihomo YAML</button>
+      <button class="button sm" data-export-tab="singbox" type="button">sing-box JSON</button>
+    </div>
+    <textarea id="qr-export-text" class="export-code" readonly aria-label="客户端导入配置"></textarea>
+    <div class="qr-download-bar">
+      <div class="qr-download-group">
+        <button id="qr-copy-uri" class="button primary sm" type="button"><svg class="icon"><use href="#i-copy"/></svg>复制当前配置</button>
+        <a id="download-qr" class="button sm" download><svg class="icon"><use href="#i-download"/></svg>PNG</a>
+        <a id="download-qr-svg" class="button sm" download><svg class="icon"><use href="#i-download"/></svg>SVG</a>
+      </div>
+      <button class="button sm" data-close="qr-dialog" type="button">关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="ops-credential-dialog"><div class="dialog-body"><p class="eyebrow">CREDENTIAL ACTIVITY</p><h2 id="ops-credential-title">凭据详情</h2><p id="ops-credential-id" class="muted mono small-text"></p><div id="ops-credential-content" class="ops-dialog-content"></div><div class="dialog-actions"><button class="button" data-close="ops-credential-dialog" type="button">关闭</button></div></div></dialog>
+
+<script type="module" src="/operations.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+let csrf = '';
+let currentUser = null;
+let credentials = [];
+let audit = [];
+let credentialUsage = [];
+let billingPlans = [];
+let selectedBillingMonth = '';
+let credEgressFilter = 'all';
+let pendingRenameItem = null;
+let pendingEgressItem = null;
+let pendingMetaItem = null;
+let pendingPlanCred = null;
+let currentExportMap = {vless: '', clash: '', singbox: ''};
+let activeExportTab = 'vless';
+
+function fmt(value) {
+  if (!value) return '无';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString('zh-CN', {hour12: false});
+}
+function toLocalInputValue(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.valueOf())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function text(tag, value, className = '') {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+function btn(value, className = 'button sm') {
+  const node = text('button', value, className);
+  node.type = 'button';
+  return node;
+}
+function toast(message, kind = 'info') {
+  const sr = $('#global-feedback');
+  if (sr) sr.textContent = message;
+  const stack = $('#toast-stack');
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.textContent = message;
+  stack.append(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .22s ease'; setTimeout(() => el.remove(), 240); }, 3400);
+}
+function feedback(message, isError = false) { toast(message, isError ? 'bad' : 'good'); }
+async function api(path, options = {}) {
+  const headers = {...(options.headers || {})};
+  if (options.body) {
+    headers['Content-Type'] = 'application/json';
+    headers['X-CSRF-Token'] = csrf;
+  }
+  const response = await fetch(path, {cache: 'no-store', ...options, headers});
+  const data = await response.json();
+  if (response.status === 401) { location.replace('/login'); throw new Error('登录已失效'); }
+  if (!response.ok || data.ok === false) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+function billingBytes(value) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (!bytes) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const p = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return `${(bytes / (1024 ** p)).toFixed(p ? 2 : 0)} ${units[p]}`;
+}
+function billingMoney(cents, currency = 'CNY') {
+  return new Intl.NumberFormat('zh-CN', {style: 'currency', currency}).format((Number(cents) || 0) / 100);
+}
+
+/* Multi-client config converter (VLESS Reality -> Clash/Mihomo YAML & sing-box JSON) */
+function buildClientExports(vlessUri, fallbackName) {
+  if (!vlessUri || !vlessUri.startsWith('vless://')) {
+    return {vless: vlessUri || '', clash: '# 暂无可用链接', singbox: '// 暂无可用链接'};
+  }
+  try {
+    const u = new URL(vlessUri);
+    const uuid = decodeURIComponent(u.username);
+    const host = u.hostname;
+    const port = Number(u.port || 443);
+    const q = u.searchParams;
+    const name = decodeURIComponent((u.hash || '').slice(1)) || fallbackName || 'Xray-Node';
+    const sni = q.get('sni') || '';
+    const fp = q.get('fp') || 'chrome';
+    const pbk = q.get('pbk') || '';
+    const sid = q.get('sid') || '';
+    const flow = q.get('flow') || '';
+    const net = q.get('type') || 'tcp';
+
+    const clashLines = [
+      'proxies:',
+      `  - name: "${name.replace(/"/g, '\\"')}"`,
+      '    type: vless',
+      `    server: ${host}`,
+      `    port: ${port}`,
+      `    uuid: ${uuid}`,
+      `    network: ${net}`,
+      '    tls: true',
+      '    udp: true',
+      ...(flow ? [`    flow: ${flow}`] : []),
+      ...(sni ? [`    servername: ${sni}`] : []),
+      `    client-fingerprint: ${fp}`,
+      '    reality-opts:',
+      `      public-key: ${pbk}`,
+      ...(sid ? [`      short-id: ${sid}`] : []),
+    ];
+
+    const sbObj = {
+      type: 'vless',
+      tag: name,
+      server: host,
+      server_port: port,
+      uuid,
+      ...(flow ? {flow} : {}),
+      tls: {
+        enabled: true,
+        server_name: sni,
+        utls: {enabled: true, fingerprint: fp},
+        reality: {enabled: true, public_key: pbk, short_id: sid},
+      },
+    };
+    return {vless: vlessUri, clash: clashLines.join('\n'), singbox: JSON.stringify(sbObj, null, 2)};
+  } catch {
+    return {vless: vlessUri, clash: '# 解析失败', singbox: '// 解析失败'};
+  }
+}
+
+/* Pure SVG Charts */
+function renderAreaChartSVG(container, series) {
+  if (!series || !series.length) {
+    container.innerHTML = '<p class="muted small-text">暂无趋势数据</p>';
+    return;
+  }
+  const w = 640, h = 190, padL = 42, padR = 14, padT = 16, padB = 28;
+  const innerW = w - padL - padR, innerH = h - padT - padB;
+  const maxVal = Math.max(10, ...series.map((s) => Number(s.count || 0)));
+  const stepX = series.length > 1 ? innerW / (series.length - 1) : innerW;
+
+  const pts = series.map((s, i) => {
+    const x = padL + i * stepX;
+    const y = padT + innerH - (Number(s.count || 0) / maxVal) * innerH;
+    return {x, y, ...s};
+  });
+  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${(padT + innerH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
+
+  const gridLines = [0, 0.5, 1].map((ratio) => {
+    const y = padT + innerH * (1 - ratio);
+    const val = Math.round(maxVal * ratio);
+    return `<line class="chart-grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}"/>` +
+           `<text class="chart-axis" x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${val >= 1000 ? (val / 1000).toFixed(1) + 'k' : val}</text>`;
+  }).join('');
+
+  const xLabels = pts.filter((_, i) => i % 4 === 0 || i === pts.length - 1).map((p) =>
+    `<text class="chart-axis" x="${p.x.toFixed(1)}" y="${h - 6}" text-anchor="middle">${p.label}</text>`
+  ).join('');
+
+  const dots = pts.map((p) =>
+    `<circle class="chart-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3"><title>${p.date} · ${Number(p.count).toLocaleString('zh-CN')} 次连接</title></circle>`
+  ).join('');
+
+  container.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="24小时连接趋势">
+    <defs><linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--blue)" stop-opacity="0.32"/><stop offset="100%" stop-color="var(--blue)" stop-opacity="0.01"/></linearGradient></defs>
+    ${gridLines}
+    <path d="${areaPath}" fill="url(#trendGrad)"/>
+    <path class="chart-line" d="${linePath}"/>
+    ${dots}${xLabels}
+  </svg>`;
+}
+
+function renderDailyBarChartSVG(container, series) {
+  if (!series || !series.length) {
+    container.innerHTML = '<p class="muted small-text">暂无每日流量数据</p>';
+    return;
+  }
+  const w = 780, h = 190, padL = 56, padR = 14, padT = 16, padB = 28;
+  const innerW = w - padL - padR, innerH = h - padT - padB;
+  const maxVal = Math.max(1024, ...series.map((s) => Number(s.total_bytes || 0)));
+  const slotW = innerW / series.length;
+  const barW = Math.min(28, Math.max(8, slotW * 0.56));
+
+  const grid = [0, 0.5, 1].map((r) => {
+    const y = padT + innerH * (1 - r);
+    return `<line class="chart-grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}"/>` +
+           `<text class="chart-axis" x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${billingBytes(maxVal * r)}</text>`;
+  }).join('');
+
+  const bars = series.map((s, i) => {
+    const cx = padL + i * slotW + slotW / 2;
+    const x = cx - barW / 2;
+    const downH = (Number(s.bytes_in || 0) / maxVal) * innerH;
+    const upH = (Number(s.bytes_out || 0) / maxVal) * innerH;
+    const downY = padT + innerH - downH;
+    const upY = downY - upH;
+    const tip = `${s.day}\n总计: ${billingBytes(s.total_bytes)}\n上行: ${billingBytes(s.bytes_out)}\n下行: ${billingBytes(s.bytes_in)}`;
+    return `<g>
+      <title>${tip}</title>
+      ${downH > 0 ? `<rect class="chart-bar-down" x="${x.toFixed(1)}" y="${downY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, downH).toFixed(1)}"/>` : ''}
+      ${upH > 0 ? `<rect class="chart-bar-up" x="${x.toFixed(1)}" y="${upY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, upH).toFixed(1)}"/>` : ''}
+      ${(i % 2 === 0 || i === series.length - 1) ? `<text class="chart-axis" x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${s.label}</text>` : ''}
+    </g>`;
+  }).join('');
+
+  container.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="近14天每日流量">${grid}${bars}</svg>`;
+}
+
+const pageNames = {
+  dashboard: '运行概览', credentials: '设备凭据', egress: '出口监控',
+  billing: '用量计费', diagnostics: '运行诊断', history: '访问记录', audit: '安全审计', system: '系统运维',
+};
+function showPage(name) {
+  const pages = Object.keys(pageNames);
+  if (!pages.includes(name)) name = 'dashboard';
+  for (const nav of document.querySelectorAll('[data-page]')) {
+    if (nav.classList.contains('nav-button')) nav.classList.toggle('active', nav.dataset.page === name);
+  }
+  for (const page of pages) $(`#${page}-page`).hidden = page !== name;
+  if (name === 'audit') loadAudit();
+  if (name === 'billing') loadBilling();
+  if (name === 'egress') loadEgressHealth();
+  if (name === 'system') loadSystemOverview();
+  document.title = `${pageNames[name]} · Xray Console`;
+  if (location.hash.slice(1) !== name) location.hash = name;
+}
+
+async function loadIdentity() {
+  const data = await api('/api/auth/me');
+  if (data.user.role !== 'admin') { location.replace('/user'); return; }
+  csrf = data.csrf_token;
+  currentUser = data.user;
+  const name = data.user.display_name || data.user.username;
+  document.querySelectorAll('[data-account-name]').forEach((n) => { n.textContent = name; });
+  $('#admin-avatar').textContent = name.slice(0, 1).toUpperCase();
+}
+
+async function loadCore() {
+  const [credentialData, auditData] = await Promise.all([
+    api('/api/credentials'),
+    api('/api/audit?limit=100'),
+  ]);
+  credentials = credentialData.credentials || [];
+  audit = auditData.events || [];
+  renderCredentials();
+  renderAudit();
+  renderMetrics();
+  renderQuickCredentials();
+}
+
+function renderMetrics() {
+  const dedicated = credentials.filter((c) => c.egress?.dedicated).length;
+  const defaults = credentials.length - dedicated;
+  const activeCount = credentials.filter((c) => c.enabled).length;
+  const pausedCount = credentials.filter((c) => c.paused).length;
+  $('#metric-credentials').textContent = String(credentials.length);
+  $('#metric-cred-sub').textContent = `${activeCount} 启用 · ${pausedCount} 暂停`;
+  $('#metric-dedicated').textContent = String(dedicated);
+  $('#metric-default-sub').textContent = `默认出口 ${defaults} 个`;
+  $('#nav-cred-count').textContent = String(credentials.length);
+}
+
+function formatEgress(egress) {
+  if (!egress || !egress.tag) return {tag: '默认出口', endpoint: '', label: '默认服务器出口', dedicated: false, health: null};
+  const endpoint = egress.address ? `${egress.address}${egress.port ? `:${egress.port}` : ''}` : '';
+  return {
+    tag: egress.tag,
+    endpoint,
+    label: endpoint ? `${egress.tag} · ${endpoint}` : egress.tag,
+    dedicated: Boolean(egress.dedicated),
+    health: egress.health || null,
+  };
+}
+
+function renderLatencyBadge(health) {
+  if (!health) return null;
+  if (health.status === 'ok') {
+    const cls = health.latency_ms > 600 ? 'warn' : 'ok';
+    const b = text('span', `${health.latency_ms}ms`, `latency-badge ${cls}`);
+    b.title = `实测出口 IP: ${health.exit_ip || '未知'}${health.geo?.label ? ` · ${health.geo.label}` : ''}`;
+    return b;
+  }
+  const b = text('span', '离线', 'latency-badge err');
+  b.title = health.error || '探测失败';
+  return b;
+}
+
+function renderQuickCredentials() {
+  const root = $('#dashboard-quick-creds');
+  const frag = document.createDocumentFragment();
+  if (!credentials.length) {
+    frag.append(text('p', '暂无凭据，点击右上角创建。', 'muted small-text'));
+    root.replaceChildren(frag);
+    return;
+  }
+  for (const item of credentials.slice(0, 8)) {
+    const el = document.createElement('div');
+    el.className = 'quick-cred-item';
+    const info = document.createElement('div');
+    info.className = 'quick-cred-info';
+    const eg = formatEgress(item.egress);
+    info.append(text('strong', item.name), text('span', eg.endpoint || eg.tag));
+    const acts = document.createElement('div');
+    acts.className = 'quick-cred-actions';
+    const badge = renderLatencyBadge(eg.health);
+    if (badge) acts.append(badge);
+    const qrBtn = btn('二维码', 'button primary sm');
+    qrBtn.disabled = !item.can_show_qr;
+    qrBtn.addEventListener('click', () => showCredentialQr(item));
+    acts.append(qrBtn);
+    el.append(info, acts);
+    frag.append(el);
+  }
+  root.replaceChildren(frag);
+}
+
+function renderRouteBars(routes = {}) {
+  const root = $('#dashboard-routes');
+  const frag = document.createDocumentFragment();
+  const entries = Object.entries(routes).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((sum, [, n]) => sum + Number(n || 0), 0);
+  if (!entries.length || !total) {
+    frag.append(text('p', '最近 1 小时暂无出站流量记录', 'muted small-text'));
+    root.replaceChildren(frag);
+    return;
+  }
+  for (const [route, count] of entries.slice(0, 5)) {
+    const pct = Math.round((count * 1000) / total) / 10;
+    const item = document.createElement('div');
+    item.className = 'route-bar-item';
+    const head = document.createElement('div');
+    head.className = 'route-bar-head';
+    head.append(text('strong', route), text('span', `${Number(count).toLocaleString('zh-CN')} 次 · ${pct}%`, 'muted tabular small-text'));
+    const track = document.createElement('div');
+    track.className = 'route-bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'route-bar-fill';
+    fill.style.width = `${Math.max(2, pct)}%`;
+    track.append(fill);
+    item.append(head, track);
+    frag.append(item);
+  }
+  root.replaceChildren(frag);
+}
+
+function wrap(child) { const td = document.createElement('td'); td.append(child); return td; }
+
+function filteredCredentials() {
+  const q = ($('#cred-search')?.value || '').trim().toLowerCase();
+  return credentials.filter((item) => {
+    const isDedicated = Boolean(item.egress?.dedicated);
+    if (credEgressFilter === 'dedicated' && !isDedicated) return false;
+    if (credEgressFilter === 'default' && isDedicated) return false;
+    if (credEgressFilter === 'paused' && !item.paused) return false;
+    if (!q) return true;
+    const hay = [
+      item.name, item.note || '', item.id, item.egress?.tag || '', item.egress?.address || '',
+      String(item.egress?.port || ''),
+    ].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function renderCredentials() {
+  const list = filteredCredentials();
+  $('#cred-filtered-count').textContent = String(list.length);
+  ['all', 'dedicated', 'default', 'paused'].forEach((k) => {
+    $(`#filter-${k}`)?.classList.toggle('active', credEgressFilter === k);
+  });
+
+  const body = $('#credentials-body');
+  const frag = document.createDocumentFragment();
+  for (const item of list) {
+    const row = document.createElement('tr');
+
+    // 1. Name + Note
+    const nameTd = document.createElement('td');
+    const identity = document.createElement('div');
+    identity.className = 'identity-cell';
+    identity.append(text('span', item.name.slice(0, 1), 'identity-avatar'));
+    const copy = document.createElement('div');
+    copy.append(
+      text('strong', item.name),
+      text('div', item.note || (item.protected ? '系统保护凭据' : fmt(item.created_at)), 'muted small-text'),
+    );
+    identity.append(copy);
+    nameTd.append(identity);
+
+    // 2. Credential ID
+    const idBtn = text('button', item.id, 'copy-id-btn');
+    idBtn.type = 'button';
+    idBtn.title = '点击复制凭据标识';
+    idBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(item.id); toast('凭据标识已复制', 'good'); }
+      catch { toast('复制失败', 'bad'); }
+    });
+
+    // 3. Egress + Live Health
+    const eg = formatEgress(item.egress);
+    const egressWrap = document.createElement('div');
+    egressWrap.className = 'egress-cell';
+    egressWrap.append(
+      text('span', eg.dedicated ? '独立出口' : '默认出口', `pill ${eg.dedicated ? 'cyan' : ''}`),
+      text('span', eg.endpoint ? eg.endpoint : eg.tag, 'egress-endpoint'),
+    );
+    const badge = renderLatencyBadge(eg.health);
+    if (badge) egressWrap.append(badge);
+
+    // 4. Policy (expiry / quota)
+    const polTd = document.createElement('td');
+    const polParts = [];
+    if (item.expires_at) polParts.push(`到期 ${fmt(item.expires_at)}`);
+    if (item.quota_bytes > 0) polParts.push(`上限 ${billingBytes(item.quota_bytes)}/月`);
+    polTd.append(text('span', polParts.length ? polParts.join(' · ') : '无限制', polParts.length ? 'small-text mono' : 'muted small-text'));
+
+    // 5. Status
+    let statusLabel = '可用';
+    let statusCls = 'good';
+    if (item.paused) {
+      statusLabel = item.auto_disabled_reason === 'expired' ? '到期停用' : item.auto_disabled_reason === 'quota_exceeded' ? '超额停用' : '已暂停';
+      statusCls = 'warn';
+    } else if (!item.configured) {
+      statusLabel = '配置缺失';
+      statusCls = 'bad';
+    }
+    const state = text('span', statusLabel, `status-chip ${statusCls}`);
+
+    // 6. Actions
+    const actions = document.createElement('td');
+    actions.className = 'actions';
+    const qr = btn('二维码 & 导入', 'button primary sm');
+    qr.disabled = !item.can_show_qr;
+    qr.addEventListener('click', () => showCredentialQr(item));
+    const egressBtn = btn('出口');
+    egressBtn.addEventListener('click', () => openEgressDialog(item));
+    const metaBtn = btn('策略');
+    metaBtn.addEventListener('click', () => openMetaDialog(item));
+    const rename = btn('改名');
+    rename.addEventListener('click', () => openRenameDialog(item));
+    actions.append(qr, egressBtn, metaBtn, rename);
+
+    if (!item.protected) {
+      const toggleBtn = btn(item.paused ? '恢复' : '暂停', item.paused ? 'button primary sm' : 'button sm');
+      toggleBtn.addEventListener('click', () => toggleCredential(item));
+      const rotBtn = btn('换UUID');
+      rotBtn.addEventListener('click', () => rotateUuid(item));
+      const remove = btn('删除', 'button danger sm');
+      remove.addEventListener('click', () => deleteCredential(item));
+      actions.append(toggleBtn, rotBtn, remove);
+    }
+
+    row.append(nameTd, wrap(idBtn), wrap(egressWrap), polTd, wrap(state), actions);
+    frag.append(row);
+  }
+
+  if (!list.length) {
+    const row = document.createElement('tr');
+    const cell = text('td', '没有匹配的凭据', 'muted');
+    cell.colSpan = 6;
+    row.append(cell);
+    frag.append(row);
+  }
+  body.replaceChildren(frag);
+}
+
+async function mutateCredential(payload) {
+  const data = await api('/api/credentials', {method: 'POST', body: JSON.stringify(payload)});
+  credentials = data.credentials || [];
+  renderCredentials();
+  renderMetrics();
+  renderQuickCredentials();
+  return data;
+}
+
+function setExportTab(tab) {
+  activeExportTab = tab;
+  document.querySelectorAll('[data-export-tab]').forEach((b) => {
+    const isAct = b.dataset.exportTab === tab;
+    b.classList.toggle('primary', isAct);
+  });
+  $('#qr-export-text').value = currentExportMap[tab] || '';
+}
+
+async function showCredentialQr(item) {
+  if (!item.can_show_qr) {
+    feedback('该凭据已暂停或未配置，恢复后即可生成二维码', true);
+    return;
+  }
+  const id = encodeURIComponent(item.id);
+  const ts = Date.now();
+  $('#qr-title').textContent = `${item.name} · 二维码与导入`;
+  const eg = formatEgress(item.egress);
+  $('#qr-subtitle').textContent = `${item.id} · ${eg.dedicated ? '独立出口 ' : '默认出口 '}${eg.endpoint || eg.tag}`;
+  const img = $('#credential-qr-image');
+  img.alt = `${item.name} 的 VLESS 凭据二维码`;
+  img.src = `/api/credentials/qr?id=${id}&format=svg&t=${ts}`;
+  $('#download-qr').href = `/api/credentials/qr?id=${id}&format=png&download=1`;
+  $('#download-qr-svg').href = `/api/credentials/qr?id=${id}&format=svg&download=1`;
+  currentExportMap = {vless: '正在读取…', clash: '正在读取…', singbox: '正在读取…'};
+  setExportTab('vless');
+  $('#qr-dialog').showModal();
+  try {
+    const data = await api(`/api/credentials/reveal?id=${id}`);
+    currentExportMap = buildClientExports(data.uri || '', item.name);
+    setExportTab(activeExportTab);
+  } catch (error) {
+    currentExportMap = {vless: `读取失败：${error.message || error}`, clash: '', singbox: ''};
+    setExportTab('vless');
+  }
+}
+window.__openCredentialQr = showCredentialQr;
+
+function openRenameDialog(item) {
+  pendingRenameItem = item;
+  $('#rename-value').value = item.name || '';
+  $('#rename-dialog').showModal();
+  $('#rename-value').select();
+}
+function openMetaDialog(item) {
+  pendingMetaItem = item;
+  $('#meta-dialog-title').textContent = `「${item.name}」备注与限制策略`;
+  $('#meta-note').value = item.note || '';
+  $('#meta-expires').value = toLocalInputValue(item.expires_at);
+  $('#meta-quota').value = item.quota_bytes ? String(Math.round(item.quota_bytes / (1024 ** 3))) : '0';
+  $('#meta-dialog').showModal();
+}
+function openEgressDialog(item) {
+  pendingEgressItem = item;
+  const eg = formatEgress(item.egress);
+  $('#egress-dialog-title').textContent = `配置「${item.name}」的出口代理`;
+  $('#egress-dialog-current').textContent = eg.dedicated ? `当前独立出口：${eg.label}` : `当前默认服务器出口（${eg.label}）`;
+  $('#egress-proxy-value').value = '';
+  $('#egress-form-error').textContent = '';
+  $('#egress-reset-default').hidden = !eg.dedicated;
+  $('#egress-dialog').showModal();
+  $('#egress-proxy-value').focus();
+}
+
+async function toggleCredential(item) {
+  const nextEnabled = Boolean(item.paused);
+  if (!confirm(nextEnabled ? `确认恢复凭据「${item.name}」？原 UUID 与出口路由将自动恢复。` : `确认暂停凭据「${item.name}」？暂停后会断开该设备，但保留 UUID 和出口配置可随时恢复。`)) return;
+  try {
+    await mutateCredential({action: 'toggle', id: item.id, enabled: nextEnabled});
+    feedback(nextEnabled ? `凭据「${item.name}」已恢复` : `凭据「${item.name}」已暂停`);
+  } catch (error) { feedback(String(error), true); }
+}
+async function rotateUuid(item) {
+  if (!confirm(`确认为「${item.name}」生成全新 UUID？\n旧链接与旧二维码将立即失效，设备需重新扫码导入。`)) return;
+  try {
+    await mutateCredential({action: 'rotate_uuid', id: item.id});
+    feedback('UUID 已轮换，二维码已自动刷新');
+    const updated = credentials.find((c) => c.id === item.id);
+    if (updated && updated.can_show_qr) showCredentialQr(updated);
+  } catch (error) { feedback(String(error), true); }
+}
+async function deleteCredential(item) {
+  if (!confirm(`确认永久删除凭据“${item.name}”？\n使用该凭据的设备会立即断开，关联的独立出口规则也会一并清理。`)) return;
+  try {
+    await mutateCredential({action: 'delete', id: item.id});
+    feedback(`已删除凭据「${item.name}」`);
+  } catch (error) { feedback(String(error), true); }
+}
+
+/* Egress Health Monitor */
+function renderEgressTable(outbounds = []) {
+  const body = $('#egress-body');
+  const frag = document.createDocumentFragment();
+  let online = 0, errs = 0, latSum = 0, latCnt = 0;
+  for (const ob of outbounds) {
+    const h = ob.health;
+    if (h?.status === 'ok') { online++; latSum += Number(h.latency_ms || 0); latCnt++; }
+    else if (h?.status === 'error') { errs++; }
+
+    const row = document.createElement('tr');
+    const stChip = !h
+      ? text('span', '待探测', 'status-chip warn')
+      : h.status === 'ok'
+        ? text('span', '在线', 'status-chip good pulse')
+        : text('span', '异常', 'status-chip bad');
+
+    const latCell = !h
+      ? text('td', '—', 'muted')
+      : h.status === 'ok'
+        ? wrap(renderLatencyBadge(h))
+        : text('td', h.error || '超时', 'small-text');
+    if (h?.status === 'error') latCell.style.color = 'var(--red)';
+
+    const ipCell = document.createElement('td');
+    if (h?.exit_ip) {
+      ipCell.append(text('div', h.exit_ip, 'mono'), text('div', [h.geo?.label, h.geo?.isp].filter(Boolean).join(' · ') || '—', 'muted small-text'));
+    } else {
+      ipCell.append(text('span', '—', 'muted'));
+    }
+
+    const credsCell = document.createElement('td');
+    const names = (ob.credentials || []).map((c) => c.name);
+    credsCell.append(text('span', names.length ? names.join('、') : '未绑定', names.length ? 'small-text' : 'muted small-text'));
+
+    const actTd = document.createElement('td');
+    const probeBtn = btn('测活');
+    probeBtn.addEventListener('click', async () => {
+      probeBtn.disabled = true; probeBtn.textContent = '探测中…';
+      try {
+        const d = await api('/api/egress/probe', {method: 'POST', body: JSON.stringify({tag: ob.tag})});
+        renderEgressTable(d.outbounds || []);
+        toast(`${ob.tag} 探测完成`, 'good');
+      } catch (e) { feedback(String(e), true); }
+      finally { probeBtn.disabled = false; probeBtn.textContent = '测活'; }
+    });
+    actTd.append(probeBtn);
+
+    row.append(
+      wrap(text('span', ob.tag, `pill ${ob.dedicated ? 'cyan' : ''} mono`)),
+      text('td', ob.address ? `${ob.address}:${ob.port}` : '—', 'mono small-text'),
+      wrap(stChip),
+      latCell,
+      ipCell,
+      credsCell,
+      actTd,
+    );
+    frag.append(row);
+  }
+  if (!frag.children.length) {
+    const r = document.createElement('tr'); const c = text('td', '暂无 SOCKS5 出口配置', 'muted'); c.colSpan = 7; r.append(c); frag.append(r);
+  }
+  body.replaceChildren(frag);
+  $('#eg-total').textContent = String(outbounds.length);
+  $('#eg-online').textContent = String(online);
+  $('#eg-error').textContent = String(errs);
+  $('#eg-avg-latency').textContent = latCnt ? `${Math.round(latSum / latCnt)} ms` : '—';
+  $('#nav-egress-badge').textContent = outbounds.length ? `${online}/${outbounds.length}` : '0';
+  const latest = outbounds.map((o) => o.health?.checked_at).filter(Boolean).sort().pop();
+  $('#egress-feedback').textContent = latest ? `最近巡检时间：${fmt(latest)}` : '尚未执行首次测活，点击右上角立即探测';
+}
+
+async function loadEgressHealth() {
+  try {
+    const data = await api('/api/egress/health');
+    renderEgressTable(data.outbounds || []);
+  } catch (e) { feedback(String(e), true); }
+}
+
+/* Dashboard */
+async function loadDashboard(force = false) {
+  const btnEl = $('#refresh-dashboard');
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const [data, trends, sysData, egData] = await Promise.all([
+      api(`/api/analysis?since=1h${force ? '&refresh=1' : ''}`),
+      api('/api/trends'),
+      api('/api/system/overview'),
+      api('/api/egress/health'),
+    ]);
+    const m = data.analysis?.metrics || {};
+    $('#service-state').textContent = data.active ? 'Xray 核心运行正常' : 'Xray 服务未运行';
+    $('#analysis-summary').textContent = data.analysis?.headline || '没有分析结果';
+    $('#service-chip').className = `status-chip ${data.active ? 'good pulse' : 'bad'}`;
+    $('#service-chip').textContent = data.active ? '在线运行' : '已离线';
+    $('#service-orb').className = `service-orb ${data.active ? 'online' : 'offline'}`;
+    $('#metric-1h-accepted').textContent = Number(m.accepted || 0).toLocaleString('zh-CN');
+    $('#metric-1h-ips').textContent = `活跃来源 IP ${Number(m.unique_clients || 0)} 个 · 失败 ${Number(m.failures || 0)}`;
+    renderRouteBars(data.analysis?.routes || {});
+
+    const hourly = trends.hourly_connections || [];
+    const sum24 = hourly.reduce((acc, x) => acc + Number(x.count || 0), 0);
+    $('#trend-24h-total').textContent = `24h 共 ${sum24.toLocaleString('zh-CN')} 次`;
+    renderAreaChartSVG($('#dashboard-trend-chart'), hourly);
+
+    const host = sysData.host || {};
+    const cert = host.tls_cert || {};
+    const days = cert.days_left;
+    $('#metric-cert-days').textContent = days != null ? `${days} 天` : '未知';
+    const cChip = $('#metric-cert-chip');
+    cChip.className = `status-chip ${days != null && days < 15 ? 'bad' : days != null && days < 30 ? 'warn' : 'good'}`;
+    cChip.textContent = days != null && days < 15 ? '即将过期' : 'TLS 有效';
+    $('#metric-disk-sub').textContent = `磁盘余 ${billingBytes(host.disk_free_bytes)} · 内存 ${host.mem_percent || 0}%`;
+
+    const obs = egData.outbounds || [];
+    const on = obs.filter((o) => o.health?.status === 'ok').length;
+    const err = obs.filter((o) => o.health?.status === 'error').length;
+    $('#nav-egress-badge').textContent = obs.length ? `${on}/${obs.length}` : '0';
+    if (err > 0) {
+      $('#metric-egress-chip').className = 'status-chip bad';
+      $('#metric-egress-chip').textContent = `${err} 个异常`;
+    } else if (on > 0) {
+      $('#metric-egress-chip').className = 'status-chip good';
+      $('#metric-egress-chip').textContent = `${on}/${obs.length} 在线`;
+    }
+  } catch (error) {
+    $('#service-state').textContent = '状态读取失败';
+    $('#analysis-summary').textContent = String(error);
+    $('#service-chip').className = 'status-chip bad';
+    $('#service-chip').textContent = '读取失败';
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+/* Billing */
+function renderBillingPayload(data) {
+  billingPlans = data.plans || [];
+  credentialUsage = data.credentials || [];
+  const summary = data.summary || {};
+  const meter = data.meter || {};
+  const month = data.month || '';
+  selectedBillingMonth = month;
+
+  const monthSel = $('#billing-month');
+  const months = data.available_months || (month && month !== 'all' ? [month] : []);
+  monthSel.replaceChildren();
+  for (const m of months) monthSel.append(new Option(`${m} 月度账单`, m));
+  monthSel.append(new Option('全部累计', 'all'));
+  monthSel.value = month || months[0] || 'all';
+
+  $('#billing-period-badge').textContent = month === 'all' ? '全部累计' : (month || '本月');
+  $('#billing-byte-total').textContent = billingBytes(summary.total_bytes);
+  $('#billing-dir-sub').textContent = `上行 ${billingBytes(summary.total_bytes_out)} · 下行 ${billingBytes(summary.total_bytes_in)}`;
+  $('#billing-conn-total').textContent = Number(summary.total_connections || 0).toLocaleString('zh-CN');
+  $('#billing-revenue-total').textContent = billingMoney(summary.total_amount_cents, summary.currency || 'CNY');
+  $('#billing-billed-sub').textContent = `已绑定套餐 ${summary.billed_credentials || 0} / ${summary.credential_count || 0} 个凭据`;
+
+  const meterChip = $('#billing-meter-chip');
+  if (meter.enabled && !meter.last_error) {
+    meterChip.className = 'status-chip good pulse';
+    meterChip.textContent = '采集正常';
+    $('#billing-meter-state').textContent = `每 ${meter.interval_seconds || 30}s 自动同步`;
+    $('#billing-meter-sub').textContent = meter.last_sync ? `最近同步 ${fmt(meter.last_sync)}` : '等待首次同步';
+  } else if (meter.enabled && meter.last_error) {
+    meterChip.className = 'status-chip bad';
+    meterChip.textContent = '采集异常';
+    $('#billing-meter-state').textContent = '连接失败';
+    $('#billing-meter-sub').textContent = meter.last_error;
+  } else {
+    meterChip.className = 'status-chip warn';
+    meterChip.textContent = '未开启';
+    $('#billing-meter-state').textContent = '未配置采集器';
+    $('#billing-meter-sub').textContent = '需配置 XRAY_STATS_SERVER';
+  }
+
+  renderDailyBarChartSVG($('#billing-daily-chart'), data.daily_traffic || []);
+
+  const body = $('#credential-usage-body');
+  const frag = document.createDocumentFragment();
+  for (const item of credentialUsage) {
+    const row = document.createElement('tr');
+    const nameTd = document.createElement('td');
+    const eg = formatEgress(item.egress);
+    nameTd.append(text('strong', item.name), text('div', eg.endpoint ? `${item.id} · ${eg.endpoint}` : item.id, 'muted small-text mono'));
+    const planCell = wrap(text('span', item.plan_name || '未绑定套餐', `pill ${item.plan_id ? 'blue' : ''}`));
+
+    const totalTd = document.createElement('td');
+    totalTd.append(text('strong', billingBytes(item.total_bytes), 'tabular'));
+    if (item.included_bytes > 0) {
+      const pct = Math.min(100, (item.total_bytes * 100) / item.included_bytes);
+      const over = item.total_bytes > item.included_bytes;
+      const bar = document.createElement('div');
+      bar.className = 'meter'; bar.style.marginTop = '6px'; bar.style.height = '5px';
+      const fill = document.createElement('span');
+      fill.style.width = `${Math.max(item.total_bytes ? 2 : 0, pct)}%`;
+      if (over) fill.style.background = 'var(--red)';
+      bar.append(fill);
+      totalTd.append(bar, text('div', `${pct.toFixed(1)}% / ${billingBytes(item.included_bytes)}${over ? `（超 ${billingBytes(item.overage_bytes)}）` : ''}`, 'muted small-text tabular'));
+    }
+
+    const actions = document.createElement('td'); actions.className = 'actions';
+    const assignBtn = btn('分配套餐');
+    assignBtn.addEventListener('click', () => {
+      pendingPlanCred = item;
+      $('#assign-plan-title').textContent = `为「${item.name}」分配套餐`;
+      const sel = $('#assign-plan-select');
+      sel.replaceChildren(new Option('不绑定套餐（暂不计费）', ''));
+      for (const p of billingPlans.filter((x) => x.status === 'active')) {
+        sel.append(new Option(`${p.name} · ${billingMoney(p.price_cents, p.currency)} / ${billingBytes(p.included_bytes)}`, p.id));
+      }
+      sel.value = item.plan_id || '';
+      $('#assign-plan-dialog').showModal();
+    });
+    actions.append(assignBtn);
+
+    row.append(nameTd, planCell, text('td', Number(item.connections || 0).toLocaleString('zh-CN'), 'tabular'), text('td', billingBytes(item.bytes_out), 'tabular'), text('td', billingBytes(item.bytes_in), 'tabular'), totalTd, text('td', billingMoney(item.total_amount_cents, item.currency), 'tabular'), actions);
+    frag.append(row);
+  }
+  if (!frag.children.length) {
+    const r = document.createElement('tr'); const c = text('td', '暂无凭据用量记录', 'muted'); c.colSpan = 8; r.append(c); frag.append(r);
+  }
+  body.replaceChildren(frag);
+
+  const planBody = $('#billing-plans-body');
+  const pFrag = document.createDocumentFragment();
+  for (const plan of billingPlans) {
+    const row = document.createElement('tr');
+    row.append(text('td', plan.id, 'mono'), text('td', plan.name), text('td', billingMoney(plan.price_cents, plan.currency), 'tabular'), text('td', billingBytes(plan.included_bytes), 'tabular'), text('td', billingMoney(plan.overage_cents_per_gib, plan.currency), 'tabular'), text('td', `${plan.billing_cycle_days} 天`, 'tabular'), wrap(text('span', plan.status === 'active' ? '启用中' : '已归档', `status-chip ${plan.status === 'active' ? 'good' : 'bad'}`)));
+    pFrag.append(row);
+  }
+  if (!pFrag.children.length) {
+    const r = document.createElement('tr'); const c = text('td', '暂无套餐，点击右上角新增', 'muted'); c.colSpan = 7; r.append(c); pFrag.append(r);
+  }
+  planBody.replaceChildren(pFrag);
+}
+
+async function loadBilling() {
+  const refreshBtn = $('#refresh-billing');
+  if (refreshBtn) refreshBtn.disabled = true;
+  if (!credentialUsage.length) $('#credential-usage-feedback').textContent = '正在读取实时用量…';
+  const t0 = performance.now();
+  try {
+    const q = selectedBillingMonth ? `?month=${encodeURIComponent(selectedBillingMonth)}` : '';
+    const data = await api(`/api/admin/billing${q}`);
+    renderBillingPayload(data);
+    const ms = Math.round(performance.now() - t0);
+    $('#credential-usage-feedback').textContent = `${data.measured_bytes ? '已接入 Xray StatsService 真实字节计量' : '采集器已就绪'} · ${ms}ms`;
+  } catch (error) { feedback(String(error), true); }
+  finally { if (refreshBtn) refreshBtn.disabled = false; }
+}
+
+/* Audit */
+function renderAudit() {
+  const body = $('#audit-body');
+  const frag = document.createDocumentFragment();
+  for (const item of audit) {
+    const outcome = text('span', item.outcome === 'success' ? '成功' : '失败', `status-chip ${item.outcome === 'success' ? 'good' : 'bad'}`);
+    const detail = JSON.stringify(item.details || {});
+    const row = document.createElement('tr');
+    row.append(text('td', fmt(item.occurred_at), 'mono small-text'), text('td', item.actor_username || '匿名'), text('td', item.action, 'mono small-text'), text('td', `${item.target_type}${item.target_id ? ` · ${item.target_id}` : ''}`, 'small-text'), wrap(outcome), text('td', item.source_ip || '无', 'mono small-text'), text('td', detail === '{}' ? '无' : detail, 'audit-detail'));
+    frag.append(row);
+  }
+  if (!frag.children.length) {
+    const row = document.createElement('tr'); const cell = text('td', '暂无审计事件', 'muted'); cell.colSpan = 7; row.append(cell); frag.append(row);
+  }
+  body.replaceChildren(frag);
+}
+async function loadAudit() {
+  try {
+    const data = await api('/api/audit?limit=100');
+    audit = data.events || [];
+    renderAudit();
+  } catch (error) { feedback(String(error), true); }
+}
+
+/* System Operations */
+function renderKV(root, pairs) {
+  const frag = document.createDocumentFragment();
+  for (const [k, v] of pairs) {
+    const row = document.createElement('div'); row.className = 'sys-kv';
+    row.append(text('span', k), text('strong', v));
+    frag.append(row);
+  }
+  root.replaceChildren(frag);
+}
+function formatUptime(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return `${d} 天 ${h} 小时 ${m} 分`;
+}
+
+function renderSessions(sessions = []) {
+  const root = $('#sys-sessions-list');
+  const frag = document.createDocumentFragment();
+  for (const s of sessions) {
+    const row = document.createElement('div'); row.className = 'quick-cred-item';
+    const info = document.createElement('div'); info.className = 'quick-cred-info';
+    info.append(
+      text('strong', `${s.source_ip || '未知 IP'}${s.current ? '（当前会话）' : ''}`),
+      text('span', `最近活跃 ${fmt(s.last_seen_at)} · ${s.user_agent || ''}`),
+    );
+    row.append(info, text('span', s.current ? '当前' : '其他', `pill ${s.current ? 'cyan' : ''}`));
+    frag.append(row);
+  }
+  if (!frag.children.length) frag.append(text('p', '暂无会话记录', 'muted small-text'));
+  root.replaceChildren(frag);
+}
+
+async function loadSystemOverview() {
+  const b = $('#refresh-system'); if (b) b.disabled = true;
+  try {
+    const data = await api('/api/system/overview');
+    const h = data.host || {};
+    const cert = h.tls_cert || {};
+    renderKV($('#sys-host-kv'), [
+      ['CPU 核心 / 负载 (1m/5m/15m)', `${h.cpu_count || 1} 核 · ${(h.load || [0,0,0]).join(' / ')}`],
+      ['宿主机内存', `${billingBytes(h.mem_used_bytes)} / ${billingBytes(h.mem_total_bytes)} (${h.mem_percent || 0}%)`],
+      ['控制台进程常驻内存 (RSS)', billingBytes(h.console_rss_bytes)],
+      ['磁盘使用 / 剩余', `${billingBytes(h.disk_used_bytes)} / 余 ${billingBytes(h.disk_free_bytes)} (${h.disk_percent || 0}%)`],
+      ['宿主机运行时长', formatUptime(h.host_uptime_seconds)],
+      ['Xray 服务启动时间', h.xray_started_at || '未知'],
+      ['HTTPS 证书剩余有效期', cert.days_left != null ? `${cert.days_left} 天 (${fmt(cert.not_after)})` : '未检测到证书'],
+    ]);
+    const ar = data.archive || {};
+    renderKV($('#sys-storage-kv'), [
+      ['access.db 占用空间', billingBytes(h.access_db_bytes)],
+      ['management.db 占用空间', billingBytes(h.management_db_bytes)],
+      ['已归档连接事件总数', Number(ar.total || 0).toLocaleString('zh-CN')],
+      ['档案时间跨度', `${fmt(ar.first_seen)} → ${fmt(ar.last_seen)}`],
+    ]);
+
+    const st = data.settings || {};
+    $('#set-retention-days').value = String(st.access_retention_days || 0);
+    $('#set-tg-token').value = '';
+    $('#set-tg-token').placeholder = st.telegram_token_masked ? `已配置（${st.telegram_token_masked}），留空保持不变` : '例如 123456:ABC-DEF...';
+    $('#set-tg-chat').value = st.telegram_chat_id || '';
+    $('#set-webhook').value = '';
+    $('#set-webhook').placeholder = st.webhook_url_preview ? `已配置（${st.webhook_url_preview}），留空保持不变` : 'https://...';
+    $('#set-alert-egress').checked = Boolean(st.alert_on_egress_down);
+    $('#set-alert-policy').checked = Boolean(st.alert_on_policy);
+
+    renderSessions(data.sessions || []);
+
+    const bkBody = $('#sys-backups-body');
+    const bFrag = document.createDocumentFragment();
+    for (const bk of data.backups || []) {
+      const row = document.createElement('tr');
+      const restoreBtn = btn('恢复此快照', 'button danger sm');
+      restoreBtn.addEventListener('click', async () => {
+        if (!confirm(`确认将 Xray 配置回滚到快照 ${bk.name}？\n回滚前会自动执行 xray -test 校验并备份当前配置，随后短暂重启 Xray。`)) return;
+        restoreBtn.disabled = true;
+        try {
+          await api('/api/system/backups/restore', {method: 'POST', body: JSON.stringify({name: bk.name})});
+          feedback(`已恢复快照 ${bk.name}`);
+          await Promise.all([loadCore(), loadSystemOverview()]);
+        } catch (err) { feedback(String(err), true); }
+        finally { restoreBtn.disabled = false; }
+      });
+      row.append(
+        text('td', bk.name, 'mono small-text'),
+        text('td', fmt(bk.modified_at), 'mono small-text'),
+        text('td', billingBytes(bk.size_bytes), 'tabular'),
+        wrap(text('span', bk.has_devices ? '含 devices.json' : '仅 config.json', `pill ${bk.has_devices ? 'cyan' : ''}`)),
+        wrap(restoreBtn),
+      );
+      bFrag.append(row);
+    }
+    if (!bFrag.children.length) {
+      const r = document.createElement('tr'); const c = text('td', '暂无配置快照', 'muted'); c.colSpan = 5; r.append(c); bFrag.append(r);
+    }
+    bkBody.replaceChildren(bFrag);
+  } catch (e) { feedback(String(e), true); }
+  finally { if (b) b.disabled = false; }
+}
+
+/* Event Wiring */
+document.querySelectorAll('[data-page]').forEach((n) => n.addEventListener('click', () => showPage(n.dataset.page)));
+document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => $(`#${n.dataset.close}`).close()));
+document.querySelectorAll('[data-export-tab]').forEach((b) => b.addEventListener('click', () => setExportTab(b.dataset.exportTab)));
+window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
+document.querySelectorAll('[data-theme-toggle]').forEach((n) => n.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('xray-theme', next); } catch {}
+}));
+
+$('#cred-search').addEventListener('input', renderCredentials);
+['all', 'dedicated', 'default', 'paused'].forEach((k) => {
+  $(`#filter-${k}`).addEventListener('click', () => { credEgressFilter = k; renderCredentials(); });
+});
+$('#refresh-credentials').addEventListener('click', async () => { await loadCore(); feedback('凭据列表已刷新'); });
+
+function openAddCredentialModal() {
+  $('#credential-form').reset();
+  $('#new-credential-quota').value = '0';
+  $('#credential-form-error').textContent = '';
+  $('#credential-dialog').showModal();
+  $('#new-credential-name').focus();
+}
+$('#open-add-credential').addEventListener('click', openAddCredentialModal);
+$('#dash-add-cred').addEventListener('click', openAddCredentialModal);
+
+$('#credential-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  submitButton.disabled = true;
+  $('#credential-form-error').textContent = '';
+  try {
+    const egressVal = $('#new-credential-egress').value.trim();
+    const expVal = $('#new-credential-expires').value;
+    const quotaGiB = Math.max(0, Number($('#new-credential-quota').value || 0));
+    const data = await mutateCredential({
+      action: 'add',
+      name: $('#new-credential-name').value,
+      egress_proxy: egressVal,
+      note: $('#new-credential-note').value,
+      expires_at: expVal ? new Date(expVal).toISOString() : '',
+      quota_bytes: Math.round(quotaGiB * 1024 * 1024 * 1024),
+    });
+    $('#credential-dialog').close();
+    feedback(egressVal ? '凭据已创建并绑定独立出口，二维码已生成' : '凭据已创建（默认出口），二维码已生成');
+    const created = credentials.find((c) => c.id === data.changed_id);
+    if (created) showCredentialQr(created);
+  } catch (error) {
+    $('#credential-form-error').textContent = String(error.message || error);
+  } finally { submitButton.disabled = false; }
+});
+
+$('#meta-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingMetaItem) return;
+  const b = e.submitter; b.disabled = true;
+  try {
+    const expVal = $('#meta-expires').value;
+    const quotaGiB = Math.max(0, Number($('#meta-quota').value || 0));
+    await mutateCredential({
+      action: 'update_meta',
+      id: pendingMetaItem.id,
+      note: $('#meta-note').value,
+      expires_at: expVal ? new Date(expVal).toISOString() : '',
+      quota_bytes: Math.round(quotaGiB * 1024 * 1024 * 1024),
+    });
+    $('#meta-dialog').close();
+    feedback('凭据备注与策略已保存（未重启 Xray）');
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+
+$('#egress-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pendingEgressItem) return;
+  const btnEl = event.submitter; btnEl.disabled = true;
+  $('#egress-form-error').textContent = '';
+  try {
+    const val = $('#egress-proxy-value').value.trim();
+    await mutateCredential({action: 'set_egress', id: pendingEgressItem.id, egress_proxy: val});
+    $('#egress-dialog').close();
+    feedback(val ? '独立出口代理已生效' : '已切换回默认服务器出口');
+  } catch (error) { $('#egress-form-error').textContent = String(error.message || error); }
+  finally { btnEl.disabled = false; }
+});
+
+$('#egress-reset-default').addEventListener('click', async () => {
+  if (!pendingEgressItem) return;
+  if (!confirm(`确认将「${pendingEgressItem.name}」恢复为默认服务器出口？`)) return;
+  const btnEl = $('#egress-reset-default'); btnEl.disabled = true;
+  try {
+    await mutateCredential({action: 'set_egress', id: pendingEgressItem.id, egress_proxy: ''});
+    $('#egress-dialog').close();
+    feedback('已恢复为默认服务器出口');
+  } catch (error) { $('#egress-form-error').textContent = String(error.message || error); }
+  finally { btnEl.disabled = false; }
+});
+
+$('#rename-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pendingRenameItem) return;
+  const btnEl = event.submitter; btnEl.disabled = true;
+  try {
+    await mutateCredential({action: 'rename', id: pendingRenameItem.id, name: $('#rename-value').value});
+    $('#rename-dialog').close();
+    feedback('设备名称已更新，二维码备注已自动同步');
+  } catch (error) { feedback(String(error), true); }
+  finally { btnEl.disabled = false; }
+});
+
+$('#probe-all-egress').addEventListener('click', async () => {
+  const b = $('#probe-all-egress'); b.disabled = true;
+  $('#egress-feedback').textContent = '正在并发探测全部 SOCKS5 出口代理…';
+  try {
+    const d = await api('/api/egress/probe', {method: 'POST', body: JSON.stringify({})});
+    renderEgressTable(d.outbounds || []);
+    await loadCore();
+    feedback('全部出口探测完成');
+  } catch (e) { feedback(String(e), true); }
+  finally { b.disabled = false; }
+});
+
+$('#qr-copy-uri').addEventListener('click', async () => {
+  const val = $('#qr-export-text').value;
+  if (!val) return;
+  try { await navigator.clipboard.writeText(val); toast('配置已复制到剪贴板', 'good'); }
+  catch { $('#qr-export-text').select(); toast('请手动复制选中的配置', 'info'); }
+});
+
+$('#refresh-dashboard').addEventListener('click', () => loadDashboard(true));
+$('#refresh-audit').addEventListener('click', loadAudit);
+$('#refresh-billing').addEventListener('click', loadBilling);
+$('#refresh-system').addEventListener('click', loadSystemOverview);
+$('#billing-month').addEventListener('change', (e) => { selectedBillingMonth = e.target.value; loadBilling(); });
+$('#poll-traffic').addEventListener('click', async () => {
+  const b = $('#poll-traffic'); b.disabled = true;
+  try {
+    const data = await api('/api/admin/billing', {method: 'POST', body: JSON.stringify({action: 'poll_now', month: selectedBillingMonth})});
+    renderBillingPayload(data);
+    feedback(`采集完成：检测到 ${data.changed?.observed ?? 0} 个活跃凭据流量`);
+  } catch (error) { feedback(String(error.message || error), true); }
+  finally { b.disabled = false; }
+});
+$('#create-plan').addEventListener('click', () => { $('#plan-form').reset(); $('#plan-included').value = '100'; $('#plan-days').value = '30'; $('#plan-dialog').showModal(); $('#plan-id').focus(); });
+$('#plan-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.submitter; b.disabled = true;
+  try {
+    const data = await api('/api/admin/billing', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'create_plan',
+        id: $('#plan-id').value.trim(), name: $('#plan-name').value.trim(),
+        price_cents: Math.round(Number($('#plan-price-yuan').value) * 100),
+        included_bytes: Math.round(Number($('#plan-included').value) * 1024 * 1024 * 1024),
+        overage_cents_per_gib: Math.round(Number($('#plan-overage-yuan').value) * 100),
+        billing_cycle_days: Number($('#plan-days').value), month: selectedBillingMonth,
+      }),
+    });
+    $('#plan-dialog').close(); renderBillingPayload(data); feedback('计费套餐已创建');
+  } catch (error) { feedback(String(error.message || error), true); }
+  finally { b.disabled = false; }
+});
+$('#assign-plan-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingPlanCred) return;
+  const b = e.submitter; b.disabled = true;
+  try {
+    const data = await api('/api/admin/billing', {
+      method: 'POST',
+      body: JSON.stringify({action: 'assign_credential_plan', credential_id: pendingPlanCred.id, plan_id: $('#assign-plan-select').value, month: selectedBillingMonth}),
+    });
+    $('#assign-plan-dialog').close(); renderBillingPayload(data); feedback('凭据套餐已更新');
+  } catch (error) { feedback(String(error.message || error), true); }
+  finally { b.disabled = false; }
+});
+
+/* System Ops Handlers */
+$('#retention-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.submitter; b.disabled = true;
+  try {
+    await api('/api/system/settings', {method: 'POST', body: JSON.stringify({access_retention_days: Number($('#set-retention-days').value)})});
+    feedback('自动保留策略已保存');
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+$('#run-prune-now').addEventListener('click', async () => {
+  const days = Number($('#manual-prune-days').value);
+  if (!confirm(`确认立即清理 ${days} 天以前的访问记录并回收 SQLite 磁盘空间？`)) return;
+  const b = $('#run-prune-now'); b.disabled = true;
+  try {
+    const res = await api('/api/system/prune', {method: 'POST', body: JSON.stringify({days})});
+    feedback(`清理完成：删除 ${Number(res.deleted || 0).toLocaleString('zh-CN')} 条旧记录${res.more_remaining ? '（还有更早记录可再次点击继续清理）' : ''}`);
+    await loadSystemOverview();
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+$('#notify-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.submitter; b.disabled = true;
+  try {
+    const tgToken = $('#set-tg-token').value;
+    const webhook = $('#set-webhook').value;
+    await api('/api/system/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        telegram_bot_token: tgToken === '' ? '__KEEP__' : tgToken.trim(),
+        telegram_chat_id: $('#set-tg-chat').value.trim(),
+        webhook_url: webhook === '' ? '__KEEP__' : webhook.trim(),
+        alert_on_egress_down: $('#set-alert-egress').checked,
+        alert_on_policy: $('#set-alert-policy').checked,
+      }),
+    });
+    feedback('告警通知配置已保存');
+    await loadSystemOverview();
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+$('#test-notify').addEventListener('click', async () => {
+  const b = $('#test-notify'); b.disabled = true;
+  try {
+    await api('/api/system/notify-test', {method: 'POST', body: '{}'});
+    feedback('测试告警已发送，请检查接收端');
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+$('#admin-pwd-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.submitter; b.disabled = true;
+  try {
+    await api('/api/account/password', {
+      method: 'POST',
+      body: JSON.stringify({current_password: $('#cur-admin-pwd').value, new_password: $('#new-admin-pwd').value}),
+    });
+    feedback('密码已修改，即将重新登录');
+    setTimeout(() => location.replace('/login'), 1200);
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+$('#revoke-other-sessions').addEventListener('click', async () => {
+  if (!confirm('确认强制下线除当前浏览器之外的所有管理员会话？')) return;
+  const b = $('#revoke-other-sessions'); b.disabled = true;
+  try {
+    const res = await api('/api/system/sessions/revoke', {method: 'POST', body: '{}'});
+    renderSessions(res.sessions || []);
+    feedback(`已下线 ${res.revoked || 0} 个其他会话`);
+  } catch (err) { feedback(String(err), true); }
+  finally { b.disabled = false; }
+});
+
+async function logout() {
+  try { await api('/api/auth/logout', {method: 'POST', body: '{}'}); location.replace('/login'); }
+  catch (error) { feedback(`退出失败：${error.message || error}`, true); }
+}
+document.querySelectorAll('[data-logout]').forEach((n) => n.addEventListener('click', logout));
+
+(async () => {
+  try {
+    await loadIdentity();
+    await Promise.all([loadCore(), loadDashboard(false)]);
+    showPage(location.hash.slice(1) || 'dashboard');
+  } catch (error) { feedback(String(error), true); }
+})();
+</script>
+</body>
+</html>
