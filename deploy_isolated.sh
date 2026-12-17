@@ -144,6 +144,7 @@ config = {
     ],
     "routing": {"domainStrategy": "AsIs", "rules": [
         {"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"},
+        {"type": "field", "ruleTag": "block-quic-udp443", "network": "udp", "port": "443", "outboundTag": "block"},
         {"type": "field", "inboundTag": ["vless-reality-in"], "outboundTag": "socks-egress"},
     ]},
 }
@@ -284,6 +285,11 @@ net.ipv4.tcp_wmem = 4096 65536 16777216
 net.core.netdev_max_backlog = 4096
 net.ipv4.tcp_max_syn_backlog = 4096
 net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_keepalive_time = 300
+net.ipv4.tcp_keepalive_intvl = 30
+net.ipv4.tcp_keepalive_probes = 5
+net.ipv4.tcp_fin_timeout = 15
+net.ipv4.ip_local_port_range = 10240 65535
 SYSCTL
   sysctl --system >/dev/null 2>&1 || true
   DEFAULT_IFACE=$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')

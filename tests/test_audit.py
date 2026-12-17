@@ -192,6 +192,7 @@ class FullProjectAuditTests(unittest.TestCase):
             ],
             "routing": {"rules": [
                 {"type": "field", "inboundTag": ["api-in"], "outboundTag": "api"},
+                {"type": "field", "ruleTag": "block-quic-udp443", "network": "udp", "port": "443", "outboundTag": "block"},
                 {"type": "field", "inboundTag": ["vless-reality-in"], "outboundTag": "socks-egress"},
             ]},
         }
@@ -201,8 +202,9 @@ class FullProjectAuditTests(unittest.TestCase):
             config, registry, "测试住宅", egress_proxy="203.0.113.55:7777:user1:pass1", note="测试备注",
         )
         self.assertEqual(config["routing"]["rules"][0]["outboundTag"], "api")
-        self.assertEqual(config["routing"]["rules"][1]["user"], [cid])
-        self.assertEqual(config["routing"]["rules"][1]["outboundTag"], "socks-residential-55")
+        self.assertEqual(config["routing"]["rules"][1]["outboundTag"], "block")
+        self.assertEqual(config["routing"]["rules"][2]["user"], [cid])
+        self.assertEqual(config["routing"]["rules"][2]["outboundTag"], "socks-residential-55")
 
         orig_uuid = next(u["id"] for u in config["inbounds"][0]["settings"]["clients"] if u["email"] == cid)
         self.assertTrue(credential_admin.toggle_credential(config, registry, cid, False, reason="manual"))
@@ -217,7 +219,7 @@ class FullProjectAuditTests(unittest.TestCase):
 
         credential_admin.delete_credential(config, registry, cid)
         self.assertEqual([o["tag"] for o in config["outbounds"]], ["socks-egress", "block"])
-        self.assertEqual(len(config["routing"]["rules"]), 2)
+        self.assertEqual(len(config["routing"]["rules"]), 3)
 
     def test_06_http_server_endpoints_csrf_and_password_security(self):
         with tempfile.TemporaryDirectory() as tmp:

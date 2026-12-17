@@ -169,7 +169,7 @@ def _resolve_egress_by_credential(config: dict, inbound_tag: str) -> dict[str, d
                 email = str(user_email or "").strip()
                 if email and email not in user_tags:
                     user_tags[email] = outbound_tag
-        elif not default_tag:
+        elif not default_tag and outbound_tag != "block" and not rule.get("network") and not rule.get("port"):
             inbound_tags = rule.get("inboundTag") or []
             if inbound_tag and isinstance(inbound_tags, list) and inbound_tag in inbound_tags:
                 default_tag = outbound_tag
@@ -879,8 +879,14 @@ def apply_credential_egress(config: dict, credential_id: str, raw_egress: object
         rules = config.setdefault("routing", {}).setdefault("rules", [])
         insert_at = 0
         while insert_at < len(rules):
-            inbound_tags = rules[insert_at].get("inboundTag") or []
-            if isinstance(inbound_tags, list) and "api-in" in inbound_tags:
+            r = rules[insert_at]
+            inbound_tags = r.get("inboundTag") or []
+            is_api_rule = isinstance(inbound_tags, list) and "api-in" in inbound_tags
+            is_quic_block = (
+                str(r.get("outboundTag") or "") == "block"
+                and str(r.get("network") or "").lower() == "udp"
+            )
+            if is_api_rule or is_quic_block:
                 insert_at += 1
             else:
                 break
