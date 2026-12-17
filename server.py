@@ -1760,6 +1760,14 @@ def collect_system_metrics(cert_path: str, access_db: Path, mgmt_db: Path) -> di
     except Exception:
         pass
 
+    tcp_cc = ""
+    tcp_qdisc = ""
+    try:
+        tcp_cc = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text().strip()
+        tcp_qdisc = Path("/proc/sys/net/core/default_qdisc").read_text().strip()
+    except Exception:
+        pass
+
     payload = {
         "cpu_count": cpu_count,
         "load": [round(load1, 2), round(load5, 2), round(load15, 2)],
@@ -1775,6 +1783,8 @@ def collect_system_metrics(cert_path: str, access_db: Path, mgmt_db: Path) -> di
         "management_db_bytes": mgmt_bytes,
         "host_uptime_seconds": host_uptime_s,
         "xray_started_at": xray_started,
+        "tcp_congestion_control": tcp_cc,
+        "tcp_qdisc": tcp_qdisc,
         "tls_cert": _inspect_tls_cert(cert_path),
     }
     with _SYS_CACHE_LOCK:

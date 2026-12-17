@@ -1537,6 +1537,7 @@ async function loadSystemOverview() {
       ['控制台进程常驻内存 (RSS)', billingBytes(h.console_rss_bytes)],
       ['磁盘使用 / 剩余', `${billingBytes(h.disk_used_bytes)} / 余 ${billingBytes(h.disk_free_bytes)} (${h.disk_percent || 0}%)`],
       ['宿主机运行时长', formatUptime(h.host_uptime_seconds)],
+      ['TCP 拥塞控制 / 队列', h.tcp_congestion_control ? `${h.tcp_congestion_control.toUpperCase()}${h.tcp_qdisc ? ` · ${h.tcp_qdisc}` : ''}` : '未知'],
       ['Xray 服务启动时间', h.xray_started_at || '未知'],
       ['HTTPS 证书', (() => { const cv = certView(cert); return cert.not_after ? `${cv.label} · 剩余 ${cv.remaining}（有效期 ${cert.lifetime_days ?? '?'} 天，到期 ${fmt(cert.not_after)}）` : '未检测到证书'; })()],
     ]);

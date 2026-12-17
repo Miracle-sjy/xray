@@ -269,6 +269,28 @@ ReadWritePaths=$STATE $CACHE
 EOF
 
 systemctl daemon-reload
+if modprobe tcp_bbr 2>/dev/null; then
+  echo "tcp_bbr" > /etc/modules-load.d/xray-bbr.conf
+  cat > /etc/sysctl.d/99-xray-bbr.conf <<'SYSCTL'
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_notsent_lowat = 32768
+net.ipv4.tcp_mtu_probing = 1
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.ipv4.tcp_rmem = 4096 131072 16777216
+net.ipv4.tcp_wmem = 4096 65536 16777216
+net.core.netdev_max_backlog = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_fastopen = 3
+SYSCTL
+  sysctl --system >/dev/null 2>&1 || true
+  DEFAULT_IFACE=$(ip route show default 2>/dev/null | awk '/default/ {print $5; exit}')
+  if [ -n "${DEFAULT_IFACE:-}" ]; then
+    tc qdisc replace dev "$DEFAULT_IFACE" root fq 2>/dev/null || true
+  fi
+fi
 systemctl enable --now xray-isolated.service
 systemctl enable --now xray-credential-admin-isolated.socket
 systemctl enable --now xray-logview-isolated.service
